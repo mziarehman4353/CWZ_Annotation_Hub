@@ -87,6 +87,14 @@
     .profile-info strong { font-size: 12px; }
     .profile-info span { margin-top: 2px; color: var(--muted); font-size: 11px; }
     .main { min-width: 0; }
+    .project-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 210px; }
+    .project-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
+    .project-tabs button { padding: 10px 16px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); }
+    .project-tabs button.active { background: var(--green); color: white; border-color: var(--green); }
+    .error-notice { margin-bottom: 20px; padding: 16px; border: 1px solid #edc4be; border-radius: 6px; background: #fff3f0; color: #942e23; }
+    .loading-notice { padding: 14px; border-radius: 6px; background: var(--green-soft); color: var(--green-dark); }
+    @media (max-width: 640px) { .admin-navigation { display: flex; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
     .topbar { display: flex; min-height: 69px; align-items: center; justify-content: space-between; gap: 16px; padding: 0 clamp(20px, 4vw, 54px); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.72); }
     .crumb { color: #849087; font-size: 12px; }
     .top-actions { display: flex; align-items: center; gap: 8px; }
@@ -402,25 +410,42 @@
       state.data = null;
       await showLogin();
     }
-    async function openAdminProject(projectId) {
+    async function openAdminProject(projectId, view = projectId === state.adminProjectId ? state.adminView : 'dashboard') {
+      state.adminRetry = { projectId, view };
+      state.adminLoading = true;
+      state.adminError = '';
+      render();
       try {
+        const data = await request(`/api/admin-project-state?projectId=${encodeURIComponent(projectId)}`);
         state.adminProjectId = projectId;
-        state.data = await request(`/api/admin-project-state?projectId=${encodeURIComponent(projectId)}`);
-        render();
-      } catch (error) { toast(error.message); }
+        state.adminView = view;
+        setData(data);
+      } catch (error) {
+        state.adminError = `Could not open this project: ${error.message}`;
+      } finally { state.adminLoading = false; render(); }
     }
     function renderAdminPage() {
-      app.innerHTML = `<main class="main"><header class="topbar"><div class="crumb">Annotation Hub <span style="padding:0 6px;color:#c0c8c1">/</span> Global administration</div><div class="top-actions"><span class="role-tag">Admin</span><button class="button quiet" id="admin-signout">Sign out</button></div></header><div class="content" id="admin-content"></div></main>`;
+      const project = state.adminProjectId && state.data?.project;
+      const views = [['dashboard', 'Overview'], ['team', 'Dataset & members'], ['guidebook', 'Guidebook'], ['adjudicate', 'Adjudication']];
+      app.innerHTML = `<div class="shell admin-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">A</span><span>Annotation Hub</span></div><div class="side-label">Administration</div><nav class="nav admin-navigation" aria-label="Admin navigation"><button type="button" data-admin-home class="${project ? '' : 'active'}">All projects</button>${project ? views.map(([key,title]) => `<button type="button" class="${state.adminView === key ? 'active' : ''}" data-admin-nav="${key}">${title}</button>`).join('') : ''}</nav><div class="side-project"><small>${project ? 'Active project' : 'Getting started'}</small><strong>${escapeHtml(project?.name || 'Choose a project below')}</strong></div><div class="side-bottom"><span class="role-tag">Administrator</span></div></aside><main class="main"><header class="topbar"><div class="crumb">Annotation Hub / ${escapeHtml(project?.name || 'Global administration')}</div><div class="top-actions"><span class="role-tag">Admin</span><button type="button" class="button quiet" id="admin-signout">Sign out</button></div></header><div class="content"><div id="admin-feedback" role="alert">${state.adminError ? `<div class="error-notice">${escapeHtml(state.adminError)} <button class="text-button" id="retry-admin-project" type="button">Try again</button></div>` : ''}</div>${state.adminLoading ? '<p class="loading-notice" role="status">Opening project workspace?</p>' : ''}<div id="admin-content" aria-busy="${Boolean(state.adminLoading)}"></div></div></main></div>`;
       document.getElementById('admin-signout').addEventListener('click', adminLogout);
+      document.querySelector('[data-admin-home]').addEventListener('click', adminHome);
+      document.querySelectorAll('[data-admin-nav]').forEach(button => button.addEventListener('click', () => { state.adminView = button.dataset.adminNav; render(); }));
+      document.getElementById('retry-admin-project')?.addEventListener('click', () => { if (state.adminRetry) openAdminProject(state.adminRetry.projectId, state.adminRetry.view); });
       const root = document.getElementById('admin-content');
-      if (!state.adminProjectId || !state.data) renderAdminHome(root);
-      else renderAdminProject(root);
+      if (!project) renderAdminHome(root); else renderAdminProject(root);
+      root.querySelectorAll('button').forEach(button => { if (state.adminLoading) button.disabled = true; });
+    }
+    async function adminHome() {
+      state.adminProjectId = null; state.data = null; state.adminError = ''; render();
+      try { await refreshAdmin(); render(); }
+      catch (error) { state.adminError = error.message; render(); }
     }
     function renderAdminHome(root) {
       const projects = state.adminData?.projects || [];
       const records = projects.reduce((total, project) => total + project.recordCount, 0);
       const members = projects.reduce((total, project) => total + project.memberCount, 0);
-      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Global administration</div><h1>Research projects</h1><p>Updates for ${escapeHtml(state.adminData?.adminEmail || '')}${state.adminData?.emailConfigured ? '' : ' · email delivery needs configuration'}</p></div></div><section class="stats"><article class="stat"><div class="stat-top">Projects <span class="stat-icon">▤</span></div><strong>${projects.length}</strong></article><article class="stat"><div class="stat-top">Members <span class="stat-icon">♧</span></div><strong>${members}</strong></article><article class="stat"><div class="stat-top">Records <span class="stat-icon">▤</span></div><strong>${records.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Email delivery <span class="stat-icon">✉</span></div><strong style="font-size:15px">${state.adminData?.emailConfigured ? 'Ready' : 'Not configured'}</strong></article></section><h2 class="section-heading">Create project</h2><form class="panel guide-editor" id="admin-create-project-form"><label class="field-label" for="admin-project-name">Project name</label><input class="text-input" id="admin-project-name" required><label class="field-label" for="admin-project-labels">Labels, separated by commas</label><input class="text-input" id="admin-project-labels" value="Supported, Unsupported, Unclear" required><label class="field-label" for="admin-project-guide">Project guidebook</label><textarea id="admin-project-guide" placeholder="Describe annotation rules, label definitions, edge cases, and adjudication guidance."></textarea><button class="button" type="submit" style="margin-top:14px">Create project</button></form><h2 class="section-heading">Projects</h2><section class="panel table-wrap"><table><thead><tr><th>Project</th><th>Records</th><th>Members</th><th>Created</th><th></th></tr></thead><tbody>${projects.map((project) => `<tr><td>${escapeHtml(project.name)}</td><td>${project.recordCount.toLocaleString()}</td><td>${project.memberCount}</td><td>${new Date(project.created_at).toLocaleDateString()}</td><td><button class="button secondary" data-admin-project="${escapeHtml(project.id)}">Manage</button></td></tr>`).join('') || '<tr><td colspan="5">No projects yet.</td></tr>'}</tbody></table></section>`;
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Global administration</div><h1>Research projects</h1><p>Select a project to upload datasets, invite members, and manage its guidebook.</p><p>Updates for ${escapeHtml(state.adminData?.adminEmail || '')}${state.adminData?.emailConfigured ? '' : ' · email delivery needs configuration'}</p></div></div><section class="stats"><article class="stat"><div class="stat-top">Projects <span class="stat-icon">▤</span></div><strong>${projects.length}</strong></article><article class="stat"><div class="stat-top">Members <span class="stat-icon">♧</span></div><strong>${members}</strong></article><article class="stat"><div class="stat-top">Records <span class="stat-icon">▤</span></div><strong>${records.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Email delivery <span class="stat-icon">✉</span></div><strong style="font-size:15px">${state.adminData?.emailConfigured ? 'Ready' : 'Not configured'}</strong></article></section><h2 class="section-heading">Create project</h2><form class="panel guide-editor" id="admin-create-project-form"><label class="field-label" for="admin-project-name">Project name</label><input class="text-input" id="admin-project-name" required><label class="field-label" for="admin-project-labels">Labels, separated by commas</label><input class="text-input" id="admin-project-labels" value="Supported, Unsupported, Unclear" required><label class="field-label" for="admin-project-guide">Project guidebook</label><textarea id="admin-project-guide" placeholder="Describe annotation rules, label definitions, edge cases, and adjudication guidance."></textarea><button class="button" type="submit" style="margin-top:14px">Create project</button></form><h2 class="section-heading">Projects</h2><section class="panel table-wrap"><table><thead><tr><th>Project</th><th>Records</th><th>Members</th><th>Created</th><th>Project actions</th></tr></thead><tbody>${projects.map((project) => `<tr><td>${escapeHtml(project.name)}</td><td>${project.recordCount.toLocaleString()}</td><td>${project.memberCount}</td><td>${new Date(project.created_at).toLocaleDateString()}</td><td><div class="project-actions"><button type="button" class="button" data-admin-project="${escapeHtml(project.id)}" data-project-view="dashboard">Open project</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="team">Upload dataset / Members</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="guidebook">Guidebook</button></div></td></tr>`).join('') || '<tr><td colspan="5">No projects yet.</td></tr>'}</tbody></table></section>`;
       root.querySelector('#admin-create-project-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = root.querySelector('#admin-project-name').value.trim();
@@ -432,22 +457,18 @@
           toast('Project created. Add managers or annotators from Team & data.');
         } catch (error) { toast(error.message); }
       });
-      root.querySelectorAll('[data-admin-project]').forEach((button) => button.addEventListener('click', () => openAdminProject(button.dataset.adminProject)));
+      root.querySelectorAll('[data-admin-project]').forEach((button) => button.addEventListener('click', () => openAdminProject(button.dataset.adminProject, button.dataset.projectView)));
     }
     async function refreshAdmin() {
       state.adminData = await request('/api/admin-state');
     }
     function renderAdminProject(root) {
-      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project administration</div><h1>${escapeHtml(state.data.project.name)}</h1><p>${state.data.project.records.length.toLocaleString()} records · ${state.data.roster.filter((person) => person.role !== 'lead').length} members</p></div><button class="button secondary" id="admin-back">← All projects</button></div><nav class="nav" style="margin-bottom:20px"><button data-admin-view="dashboard">Overview</button><button data-admin-view="team">Team & data</button><button data-admin-view="guidebook">Guidebook</button><button data-admin-view="adjudicate">Adjudication</button></nav><div id="admin-project-content"></div>`;
-      root.querySelector('#admin-back').addEventListener('click', () => { state.adminProjectId = null; state.data = null; refreshAdmin().then(render); });
-      root.querySelectorAll('[data-admin-view]').forEach((button) => button.addEventListener('click', () => {
-        state.adminView = button.dataset.adminView;
-        const panel = root.querySelector('#admin-project-content');
-        if (state.adminView === 'team') renderTeam(panel);
-        else if (state.adminView === 'guidebook') renderGuidebook(panel);
-        else if (state.adminView === 'adjudicate') renderAdjudicate(panel);
-        else renderDashboard(panel);
-      }));
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project administration</div><h1>${escapeHtml(state.data.project.name)}</h1><p>${state.data.project.records.length.toLocaleString()} records · ${state.data.roster.filter((person) => person.role !== 'lead').length} members</p></div><button class="button secondary" id="admin-back">← All projects</button></div><nav class="project-tabs" aria-label="Project sections"><button data-admin-view="dashboard">Overview</button><button data-admin-view="team">Dataset & members</button><button data-admin-view="guidebook">Guidebook</button><button data-admin-view="adjudicate">Adjudication</button></nav><div id="admin-project-content"></div>`;
+      root.querySelector('#admin-back').addEventListener('click', adminHome);
+      root.querySelectorAll('[data-admin-view]').forEach(button => {
+        button.classList.toggle('active', state.adminView === button.dataset.adminView);
+        button.addEventListener('click', () => { state.adminView = button.dataset.adminView; render(); });
+      });
       const panel = root.querySelector('#admin-project-content');
       if (state.adminView === 'team') renderTeam(panel);
       else if (state.adminView === 'guidebook') renderGuidebook(panel);
@@ -706,7 +727,7 @@
     function renderTeam(root) {
       const roster = state.data.roster || [];
       const canCreateProject = state.data.member.role === 'lead' && !state.isAdmin;
-      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project operations</div><h1>Team & data</h1><p>Invite collaborators, create projects, and load records in batches.</p></div><div class="top-actions"><button class="button secondary" id="export-data">Export CSV</button>${canCreateProject ? '<button class="button secondary" id="new-project">＋ New project</button>' : ''}</div></div>
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project operations</div><h1>Dataset & members</h1><p>Upload your CSV dataset below, select the text column, and invite your project team.</p></div><div class="top-actions"><button class="button secondary" id="export-data">Export CSV</button>${canCreateProject ? '<button class="button secondary" id="new-project">＋ New project</button>' : ''}</div></div>
         <section class="panel"><div class="team-head"><h2>Project members</h2><button class="button" id="invite-member">＋ Invite annotator</button></div><div style="padding:0 19px;color:#78827c;font-size:11px">Access codes are emailed privately. Revoking access takes effect on the next request.</div><div class="table-wrap"><table><thead><tr><th>Contributor</th><th>Role</th><th>Access</th><th>Progress</th><th></th></tr></thead><tbody>${roster.map((person) => {
           const done = state.data.project.records.filter((record) => record.annotations[memberKey(person)]).length;
           const active = person.active !== false;
@@ -716,7 +737,7 @@
           const roleControl = state.isAdmin && person.role !== 'lead' && active ? `<select class="text-input" style="min-width:120px;padding:7px" data-role-change="${escapeHtml(memberKey(person))}"><option value="annotator" ${person.role === 'annotator' ? 'selected' : ''}>Annotator</option><option value="manager" ${person.role === 'manager' ? 'selected' : ''}>Manager</option></select>` : (person.role === 'manager' ? 'Project manager' : person.role === 'lead' ? 'Project owner' : 'Annotator');
           return `<tr><td>${escapeHtml(person.name)}${person.email ? `<small style="display:block;color:#78827c;margin-top:3px">${escapeHtml(person.email)}</small>` : ''}</td><td>${roleControl}</td><td>${access}</td><td>${person.role === 'annotator' ? `${done} / ${state.data.project.records.length}` : 'Manage project'}</td><td>${revoke}</td></tr>`;
         }).join('')}</tbody></table></div></section>
-        <section class="panel import-panel"><h2>Import records</h2><p>Choose the column containing the annotation text. Keep a stable ID column when the dataset has one; it will be included in downloads.</p><div class="import-actions"><input class="file-input" id="csv-file" type="file" accept=".csv,text/csv"><button class="button secondary" id="import-file">Import selected column</button></div><div id="csv-column-map" class="hidden" style="margin-top:14px"><div class="label-editor"><label style="flex:1"><span class="field-label">Text to annotate</span><select class="text-input" id="text-column"></select></label><label style="flex:1"><span class="field-label">Record ID (optional)</span><select class="text-input" id="id-column"></select></label></div><pre id="csv-sample" style="margin:12px 0 0;padding:12px;background:#f5f7f3;color:#526158;font:12px/1.6 'DM Sans',sans-serif;white-space:pre-wrap"></pre></div><label class="field-label" for="paste-records">Or paste records</label><textarea id="paste-records" style="min-height:120px" placeholder="One record per line"></textarea><div class="import-actions" style="justify-content:space-between;margin-top:12px"><span style="color:#89958d;font-size:11px">${state.data.project.records.length.toLocaleString()} records in this project</span><button class="button" id="import-paste">Add records</button></div></section>`;
+        <section class="panel import-panel"><h2>Upload dataset</h2><p>Choose the column containing the annotation text. Keep a stable ID column when the dataset has one; it will be included in downloads.</p><div class="import-actions"><input class="file-input" id="csv-file" type="file" accept=".csv,text/csv"><button class="button secondary" id="import-file">Import selected column</button></div><div id="csv-column-map" class="hidden" style="margin-top:14px"><div class="label-editor"><label style="flex:1"><span class="field-label">Text to annotate</span><select class="text-input" id="text-column"></select></label><label style="flex:1"><span class="field-label">Record ID (optional)</span><select class="text-input" id="id-column"></select></label></div><pre id="csv-sample" style="margin:12px 0 0;padding:12px;background:#f5f7f3;color:#526158;font:12px/1.6 'DM Sans',sans-serif;white-space:pre-wrap"></pre></div><label class="field-label" for="paste-records">Or paste records</label><textarea id="paste-records" style="min-height:120px" placeholder="One record per line"></textarea><div class="import-actions" style="justify-content:space-between;margin-top:12px"><span style="color:#89958d;font-size:11px">${state.data.project.records.length.toLocaleString()} records in this project</span><button class="button" id="import-paste">Add records</button></div></section>`;
       root.querySelector('#export-data').addEventListener('click', async () => {
         const url = state.isAdmin ? `/api/admin-export?projectId=${encodeURIComponent(state.data.project.id)}` : '/api/export';
         try { await downloadAuthenticated(url, `${state.data.project.name.replace(/[^a-z0-9-_]+/gi, '-')}-annotations.csv`); }
