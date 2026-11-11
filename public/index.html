@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f3">
+  <title>Annotation Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c2824;
+      --muted: #78827c;
+      --line: #e4e9e3;
+      --paper: #fff;
+      --canvas: #f6f7f3;
+      --green: #2e7356;
+      --green-dark: #20553f;
+      --green-soft: #e9f2ec;
+      --amber: #ae6b30;
+      --amber-soft: #fbf0e2;
+      --red: #b64d48;
+      --shadow: 0 12px 36px rgba(27, 47, 37, .055);
+      font-family: 'DM Sans', 'Segoe UI', sans-serif;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--canvas); color: var(--ink); }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+    .login-wrap { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, .82fr); background: #f4f6f1; }
+    .login-art { position: relative; overflow: hidden; min-height: 100vh; padding: 46px 7vw; display: flex; flex-direction: column; justify-content: space-between; background: #285d48; color: white; }
+    .login-art::before, .login-art::after { content: ''; position: absolute; border: 1px solid rgba(255,255,255,.15); border-radius: 50%; pointer-events: none; }
+    .login-art::before { width: 580px; height: 580px; right: -190px; top: 13%; }
+    .login-art::after { width: 440px; height: 440px; right: -120px; top: 21%; }
+    .brand { display: inline-flex; gap: 12px; align-items: center; font-family: Manrope, sans-serif; font-weight: 800; letter-spacing: 0; }
+    .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); border-radius: 10px; font-size: 15px; }
+    .login-message { position: relative; z-index: 1; max-width: 520px; margin: auto 0; padding: 50px 0; }
+    .eyebrow { color: #b8d7c5; text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
+    .login-message h1 { margin: 15px 0; font: 600 clamp(38px, 5vw, 66px)/1.07 Manrope, sans-serif; letter-spacing: 0; }
+    .login-message p { max-width: 425px; margin: 0; color: #d7e5dc; font-size: 16px; line-height: 1.7; }
+    .login-foot { color: #c5dace; font-size: 12px; }
+    .login-side { display: grid; place-items: center; padding: 40px; }
+    .login-card { width: min(390px, 100%); }
+    .login-card h2 { margin: 0 0 8px; font: 700 25px Manrope, sans-serif; }
+    .login-card > p { margin: 0 0 28px; color: var(--muted); line-height: 1.55; font-size: 14px; }
+    .field-label { display: block; margin: 18px 0 8px; color: #4a5851; font-weight: 700; font-size: 12px; }
+    .text-input, textarea { width: 100%; padding: 12px 13px; border: 1px solid #dfe5df; border-radius: 6px; outline: none; background: white; color: var(--ink); }
+    .text-input:focus, textarea:focus { border-color: #6fa187; box-shadow: 0 0 0 3px rgba(46,115,86,.1); }
+    .text-input.code-input { letter-spacing: 1px; text-transform: uppercase; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 15px; border: 1px solid transparent; border-radius: 5px; background: var(--green); color: white; font-weight: 700; font-size: 13px; transition: background .16s, transform .16s; }
+    .button:hover { background: var(--green-dark); transform: translateY(-1px); }
+    .button:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+    .button.full { width: 100%; margin-top: 20px; }
+    .button.secondary { border-color: var(--line); background: white; color: #45554c; }
+    .button.secondary:hover { border-color: #b9c9bd; background: #f9fbf8; }
+    .button.quiet { min-height: 34px; border-color: transparent; background: transparent; color: #52635a; }
+    .button.quiet:hover { background: #eef2ed; }
+    .button.danger { background: #a64c46; }
+    .sample-codes { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .sample-codes p { margin: 0 0 10px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+    .sample-codes button { display: flex; justify-content: space-between; width: 100%; padding: 9px 0; border: 0; background: none; color: #4b5c53; text-align: left; font-size: 12px; }
+    .sample-codes button:hover { color: var(--green); }
+    .sample-codes code { font-size: 11px; }
+    .shell { display: grid; grid-template-columns: 244px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { display: flex; flex-direction: column; min-height: 100vh; padding: 23px 15px; border-right: 1px solid var(--line); background: #fff; }
+    .sidebar .brand { padding: 0 12px 27px; color: var(--ink); font-size: 15px; }
+    .sidebar .brand-mark { border-color: #cbd9ce; background: var(--green-soft); color: var(--green); }
+    .side-label { margin: 0 12px 9px; color: #98a19b; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+    .nav { display: grid; gap: 4px; }
+    .nav button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 39px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: #647169; text-align: left; font-size: 13px; font-weight: 600; }
+    .nav button:hover { background: #f5f7f4; color: var(--ink); }
+    .nav button.active { background: var(--green-soft); color: var(--green-dark); }
+    .nav-icon { display: inline-grid; width: 18px; place-items: center; font-size: 15px; }
+    .side-project { margin: 26px 8px 0; padding: 15px 12px; border-top: 1px solid var(--line); }
+    .side-project small { display: block; margin-bottom: 7px; color: #97a19b; font-size: 10px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
+    .side-project strong { display: block; overflow: hidden; color: #405047; font-size: 12px; line-height: 1.5; text-overflow: ellipsis; }
+    .side-bottom { margin-top: auto; padding: 14px 9px 0; border-top: 1px solid var(--line); }
+    .profile { display: flex; align-items: center; gap: 10px; padding: 9px 4px; }
+    .avatar { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #d9e8dd; color: var(--green-dark); font-weight: 700; font-size: 12px; }
+    .profile-info { min-width: 0; flex: 1; }
+    .profile-info strong, .profile-info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .profile-info strong { font-size: 12px; }
+    .profile-info span { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .main { min-width: 0; }
+    .topbar { display: flex; min-height: 69px; align-items: center; justify-content: space-between; gap: 16px; padding: 0 clamp(20px, 4vw, 54px); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.72); }
+    .crumb { color: #849087; font-size: 12px; }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .role-tag { padding: 6px 9px; border-radius: 4px; background: var(--green-soft); color: var(--green-dark); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+    .content { width: min(1160px, 100%); margin: 0 auto; padding: 36px clamp(20px, 4vw, 54px) 65px; }
+    .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .page-head h1 { margin: 4px 0 0; font: 700 25px Manrope, sans-serif; letter-spacing: 0; }
+    .page-head p { margin: 7px 0 0; color: var(--muted); font-size: 13px; }
+    .date-note { color: #849087; font-size: 12px; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat { min-height: 110px; padding: 17px 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+    .stat-top { display: flex; align-items: center; justify-content: space-between; color: #7d8981; font-size: 11px; font-weight: 600; }
+    .stat-icon { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 5px; background: #f0f4ef; color: var(--green); font-size: 14px; }
+    .stat strong { display: block; margin-top: 13px; font: 700 25px Manrope, sans-serif; }
+    .stat strong small { margin-left: 4px; color: #87918a; font: 500 11px 'DM Sans', sans-serif; }
+    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, .85fr); gap: 16px; }
+    .panel { border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 15px; min-height: 59px; padding: 0 18px; border-bottom: 1px solid #edf0ec; }
+    .panel-head h2 { margin: 0; font: 700 13px Manrope, sans-serif; }
+    .panel-body { padding: 18px; }
+    .progress-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, 2fr) 40px; align-items: center; gap: 13px; margin: 15px 0; font-size: 12px; }
+    .progress-row:first-child { margin-top: 3px; }
+    .progress-row:last-child { margin-bottom: 3px; }
+    .progress-track { height: 7px; overflow: hidden; border-radius: 10px; background: #edf1ed; }
+    .progress-fill { height: 100%; border-radius: inherit; background: #5e9a73; transition: width .4s ease; }
+    .progress-value { color: #637168; text-align: right; font-size: 11px; }
+    .empty-note { padding: 20px 4px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .quick-card { display: flex; flex-direction: column; align-items: flex-start; min-height: 186px; padding: 20px; background: #285d48; color: white; }
+    .quick-card .eyebrow { color: #b8d7c5; }
+    .quick-card h2 { margin: 10px 0 7px; font: 700 18px Manrope, sans-serif; }
+    .quick-card p { margin: 0 0 18px; color: #d4e4d9; font-size: 12px; line-height: 1.5; }
+    .quick-card .button { margin-top: auto; border-color: rgba(255,255,255,.35); background: white; color: var(--green-dark); }
+    .quick-card .button:hover { background: #e8f1ea; }
+    .section-heading { margin: 26px 0 12px; font: 700 14px Manrope, sans-serif; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th { padding: 11px 15px; border-bottom: 1px solid var(--line); color: #859087; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+    td { padding: 13px 15px; border-bottom: 1px solid #eff2ee; color: #435149; font-size: 12px; }
+    tr:last-child td { border-bottom: 0; }
+    .status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 4px; background: #eff3ef; color: #617067; font-size: 10px; font-weight: 700; }
+    .status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #89978e; }
+    .status.waiting { background: var(--amber-soft); color: #96602e; }
+    .status.waiting::before { background: #c5884b; }
+    .status.done { background: var(--green-soft); color: var(--green-dark); }
+    .status.done::before { background: #4b9166; }
+    .task-layout { display: grid; grid-template-columns: minmax(0, 1fr) 285px; align-items: start; gap: 17px; }
+    .task-card { overflow: hidden; }
+    .task-progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 21px; border-bottom: 1px solid var(--line); color: #718078; font-size: 12px; }
+    .task-copy { padding: 30px clamp(20px, 4vw, 46px) 34px; }
+    .task-number { color: var(--green); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+    .task-text { margin: 16px 0 32px; font: 600 clamp(20px, 2.2vw, 27px)/1.45 Manrope, sans-serif; letter-spacing: 0; }
+    .label-list { display: grid; gap: 9px; }
+    .label-option { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border: 1px solid var(--line); border-radius: 5px; background: white; color: #435149; text-align: left; font-size: 13px; font-weight: 600; transition: border-color .15s, background .15s; }
+    .label-option:hover, .label-option.selected { border-color: #6f9c7d; background: #f2f7f2; }
+    .radio-mark { display: grid; width: 19px; height: 19px; flex: 0 0 auto; place-items: center; border: 1px solid #cbd5cd; border-radius: 50%; color: white; font-size: 11px; }
+    .label-option.selected .radio-mark { border-color: var(--green); background: var(--green); }
+    .key { margin-left: auto; padding: 3px 6px; border: 1px solid #e8ece8; border-radius: 3px; color: #9aa39d; font-size: 10px; }
+    .task-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--line); background: #fbfcfa; }
+    .guide-note { padding: 19px; }
+    .guide-note h3 { margin: 0 0 12px; font: 700 13px Manrope, sans-serif; }
+    .guide-note pre { margin: 0; color: #68766d; font: 400 12px/1.7 'DM Sans', sans-serif; white-space: pre-wrap; }
+    .guide-note .text-button { margin-top: 13px; }
+    .text-button { padding: 0; border: 0; background: none; color: var(--green); font-size: 12px; font-weight: 700; }
+    .text-button:hover { color: var(--green-dark); text-decoration: underline; }
+    .empty-state { padding: 55px 25px; text-align: center; }
+    .empty-state .empty-symbol { display: grid; width: 45px; height: 45px; margin: 0 auto 15px; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 19px; }
+    .empty-state h2 { margin: 0 0 7px; font: 700 17px Manrope, sans-serif; }
+    .empty-state p { margin: 0 auto; max-width: 370px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .record-list { display: grid; gap: 10px; }
+    .dispute-card { padding: 17px 19px; }
+    .dispute-text { margin: 0 0 14px; color: #334139; font-size: 13px; line-height: 1.6; }
+    .decision-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 13px; }
+    .decision { padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; color: #627068; font-size: 11px; }
+    .decision b { margin-left: 4px; color: var(--ink); }
+    .resolve-row { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #edf0ec; }
+    .resolve-row select { min-width: 160px; flex: 1; padding: 9px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); }
+    .guide-layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; align-items: start; gap: 16px; }
+    .guide-editor { padding: 22px; }
+    .guide-editor textarea { min-height: 320px; resize: vertical; line-height: 1.65; }
+    .guide-editor .text-input { margin-bottom: 12px; }
+    .label-editor { display: flex; gap: 8px; }
+    .label-editor .text-input { flex: 1; margin: 0; }
+    .label-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 18px; }
+    .label-chip { padding: 6px 9px; border: 1px solid #dce5dd; border-radius: 4px; background: #f5f8f5; color: #43584a; font-size: 11px; }
+    .guide-meta { padding: 20px; }
+    .guide-meta h3 { margin: 0 0 12px; font: 700 13px Manrope, sans-serif; }
+    .guide-meta p { color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .guide-meta ol { padding-left: 18px; color: #66746b; font-size: 12px; line-height: 1.8; }
+    .team-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 19px; border-bottom: 1px solid var(--line); }
+    .team-head h2 { margin: 0; font: 700 13px Manrope, sans-serif; }
+    .code-cell { display: flex; align-items: center; gap: 7px; }
+    .code-cell code { color: #54645a; font-size: 11px; }
+    .icon-button { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #77847b; }
+    .icon-button:hover { border-color: var(--line); background: #f7f9f6; color: var(--green); }
+    .import-panel { margin-top: 16px; padding: 20px; }
+    .import-panel h2 { margin: 0 0 5px; font: 700 14px Manrope, sans-serif; }
+    .import-panel p { margin: 0 0 15px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .file-input { max-width: 290px; color: #6d7a71; font-size: 12px; }
+    .toast { position: fixed; right: 22px; bottom: 22px; z-index: 5; max-width: min(390px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 5px; background: #233d2f; color: white; box-shadow: var(--shadow); font-size: 13px; animation: toast-in .18s ease-out; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 205px minmax(0, 1fr); }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dashboard-grid { grid-template-columns: 1fr; }
+      .quick-card { min-height: 165px; }
+      .task-layout, .guide-layout { grid-template-columns: minmax(0, 1fr); }
+      .guide-note { order: -1; }
+    }
+    @media (max-width: 640px) {
+      .login-wrap { grid-template-columns: 1fr; }
+      .login-art { min-height: 265px; padding: 24px; }
+      .login-art::before { width: 280px; height: 280px; top: 9%; right: -120px; }
+      .login-art::after { display: none; }
+      .login-message { padding: 32px 0 15px; }
+      .login-message h1 { max-width: 420px; font-size: 36px; }
+      .login-message p { font-size: 13px; }
+      .login-foot { display: none; }
+      .login-side { padding: 30px 24px 42px; }
+      .shell { display: block; }
+      .sidebar { position: sticky; z-index: 3; top: 0; min-height: auto; padding: 9px 12px 0; border-right: 0; border-bottom: 1px solid var(--line); }
+      .sidebar .brand { display: none; }
+      .side-label, .side-project, .side-bottom { display: none; }
+      .nav { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+      .nav::-webkit-scrollbar { display: none; }
+      .nav button { width: auto; min-height: 40px; flex: 0 0 auto; padding: 0 11px; font-size: 11px; }
+      .nav-icon { display: none; }
+      .topbar { min-height: 54px; padding: 0 18px; }
+      .content { padding: 25px 16px 48px; }
+      .page-head { align-items: flex-start; flex-direction: column; margin-bottom: 18px; }
+      .page-head h1 { font-size: 22px; }
+      .stats { gap: 8px; }
+      .stat { min-height: 98px; padding: 13px; }
+      .stat strong { font-size: 22px; }
+      .stat-icon { width: 24px; height: 24px; }
+      .progress-row { grid-template-columns: minmax(75px, 1fr) minmax(50px, 1.4fr) 34px; gap: 8px; }
+      .task-copy { padding: 23px 18px; }
+      .task-text { font-size: 21px; }
+      .task-progress { padding: 13px 16px; }
+      .panel-head { padding: 0 14px; }
+      .panel-body { padding: 14px; }
+      th, td { padding: 11px 12px; }
+      .top-actions .button { min-height: 32px; padding: 0 9px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script>
+    const app = document.getElementById('app');
+    const toastBox = document.getElementById('toast');
+    const navItems = [
+      ['dashboard', '⌂', 'Overview'],
+      ['annotate', '✳', 'Annotate'],
+      ['adjudicate', '⇄', 'Adjudication'],
+      ['guidebook', '▤', 'Guidebook'],
+      ['team', '♧', 'Team & data'],
+    ];
+    const state = { code: sessionStorage.getItem('annotation-code') || '', data: null, config: { setupAvailable: false, sampleAccess: false }, page: 'dashboard', selectedLabel: '', busy: false };
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    }
+    function toast(message) {
+      toastBox.textContent = message;
+      toastBox.classList.remove('hidden');
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => toastBox.classList.add('hidden'), 2800);
+    }
+    async function request(url, body) {
+      const response = await fetch(url, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...(state.code ? { 'x-access-code': state.code } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Something went wrong.');
+      return result;
+    }
+    function setData(data) {
+      state.data = data;
+      state.selectedLabel = '';
+    }
+    async function loadState() {
+      try {
+        setData(await request('/api/state'));
+        render();
+      } catch (error) {
+        sessionStorage.removeItem('annotation-code');
+        state.code = '';
+        renderLogin(error.message);
+      }
+    }
+    async function showLogin(errorMessage = '') {
+      try { state.config = await request('/api/status'); }
+      catch { state.config = { setupAvailable: false, sampleAccess: false }; }
+      renderLogin(errorMessage);
+    }
+    function renderLogin(errorMessage = '') {
+      const sampleCodes = state.config.sampleAccess ? `<div class="sample-codes"><p>Try the sample workspace</p>
+        <button type="button" data-code="HUB-LEAD-73Q"><span>Project lead</span><code>HUB-LEAD-73Q</code></button>
+        <button type="button" data-code="HUB-MAYA-4KP"><span>Annotator · Maya</span><code>HUB-MAYA-4KP</code></button>
+        <button type="button" data-code="HUB-LEO-9RM"><span>Annotator · Leo</span><code>HUB-LEO-9RM</code></button>
+      </div>` : '';
+      const bootstrap = state.config.setupAvailable ? `<div class="sample-codes"><p>First-time setup</p>
+        <label class="field-label" for="setup-key">One-time setup key</label><input class="text-input" id="setup-key" type="password" autocomplete="off" required>
+        <label class="field-label" for="setup-name">Project name</label><input class="text-input" id="setup-name" value="My research project" required>
+        <label class="field-label" for="setup-labels">Labels, separated by commas</label><input class="text-input" id="setup-labels" value="Supported, Unsupported, Unclear" required>
+        <label class="field-label" for="setup-guide">Project guidebook</label><textarea id="setup-guide" placeholder="Add annotation and adjudication rules"></textarea>
+        <button class="button full" type="button" id="create-first-project">Create project</button>
+      </div>` : '';
+      app.innerHTML = `
+        <main class="login-wrap">
+          <section class="login-art">
+            <div class="brand"><span class="brand-mark">A</span><span>Annotation Hub</span></div>
+            <div class="login-message"><span class="eyebrow">Research, in agreement</span><h1>Good research starts with careful reading.</h1><p>A shared place for independent annotation, clear project rules, and thoughtful resolution.</p></div>
+            <div class="login-foot">A small, focused workspace for your research team.</div>
+          </section>
+          <section class="login-side">
+            <form class="login-card" id="login-form">
+              <h2>Enter your workspace</h2><p>Use the project access code shared by your project lead.</p>
+              <label class="field-label" for="access-code">Access code</label>
+              <input class="text-input code-input" id="access-code" name="code" placeholder="HUB-XXXX-XXXX" autocomplete="one-time-code" required>
+              ${errorMessage ? `<p style="margin:10px 0 0;color:#a64c46;font-size:12px">${escapeHtml(errorMessage)}</p>` : ''}
+              <button class="button full" type="submit">Continue <span aria-hidden="true">→</span></button>
+              ${sampleCodes}${bootstrap}
+            </form>
+          </section>
+        </main>`;
+      document.getElementById('login-form').addEventListener('submit', login);
+      document.querySelectorAll('[data-code]').forEach((button) => button.addEventListener('click', () => {
+        document.getElementById('access-code').value = button.dataset.code;
+        document.getElementById('login-form').requestSubmit();
+      }));
+      const createProjectButton = document.getElementById('create-first-project');
+      if (createProjectButton) createProjectButton.addEventListener('click', bootstrapProject);
+    }
+    async function bootstrapProject() {
+      const setupKey = document.getElementById('setup-key').value;
+      const name = document.getElementById('setup-name').value;
+      const labels = document.getElementById('setup-labels').value.split(',').map((label) => label.trim()).filter(Boolean);
+      const guidebook = document.getElementById('setup-guide').value;
+      try {
+        const result = await request('/api/bootstrap', { setupKey, name, labels, guidebook });
+        state.code = result.code;
+        state.config.setupAvailable = false;
+        sessionStorage.setItem('annotation-code', state.code);
+        setData(await request('/api/login', { code: state.code }));
+        state.page = 'team';
+        render();
+        revealCode('Save your new project lead access code. It will only be shown once.', result.code);
+      } catch (error) { renderLogin(error.message); }
+    }
+    function revealCode(message, code) {
+      window.prompt(message, code);
+    }
+    async function login(event) {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      state.code = String(form.get('code')).trim().toUpperCase();
+      try {
+        const data = await request('/api/login', { code: state.code });
+        sessionStorage.setItem('annotation-code', state.code);
+        setData(data);
+        state.page = 'dashboard';
+        render();
+      } catch (error) {
+        state.code = '';
+        renderLogin(error.message);
+      }
+    }
+    function labelCount(record) { return Object.keys(record.annotations || {}).length; }
+    function memberKey(member) { return member.id || member.code; }
+    function recordStatus(record) {
+      const annotatorTotal = state.data.annotatorCount;
+      const count = labelCount(record);
+      if (annotatorTotal < 2 || count < annotatorTotal) return 'Waiting';
+      const values = Object.values(record.annotations);
+      if (values.every((value) => value === values[0])) return 'Agreement';
+      return record.adjudication ? 'Resolved' : 'Needs review';
+    }
+    function statsForProject() {
+      const project = state.data.project;
+      const annotators = state.data.annotatorCount;
+      const total = project.records.length;
+      const complete = project.records.filter((record) => labelCount(record) >= annotators && annotators >= 2);
+      const agreed = complete.filter((record) => Object.values(record.annotations).every((label) => label === Object.values(record.annotations)[0])).length;
+      const disputes = complete.filter((record) => Object.values(record.annotations).some((label) => label !== Object.values(record.annotations)[0]) && !record.adjudication).length;
+      const resolved = project.records.filter((record) => record.adjudication).length;
+      const ownDone = project.records.filter((record) => record.annotations[memberKey(state.data.member)]).length;
+      return { total, complete: complete.length, agreed, disputes, resolved, ownDone, annotators };
+    }
+    function navMarkup() {
+      const visible = navItems.filter(([key]) => key !== 'adjudicate' && key !== 'team' || state.data.member.role === 'lead');
+      return visible.map(([key, icon, title]) => `<button type="button" class="${state.page === key ? 'active' : ''}" data-page="${key}"><span class="nav-icon">${icon}</span>${title}</button>`).join('');
+    }
+    function render() {
+      if (!state.data) return renderLogin();
+      app.innerHTML = `
+        <div class="shell">
+          <aside class="sidebar">
+            <div class="brand"><span class="brand-mark">A</span><span>Annotation Hub</span></div>
+            <div class="side-label">Workspace</div><nav class="nav">${navMarkup()}</nav>
+            <div class="side-project"><small>Active project</small><strong>${escapeHtml(state.data.project.name)}</strong></div>
+            <div class="side-bottom"><div class="profile"><div class="avatar">${escapeHtml(state.data.member.name.slice(0, 1).toUpperCase())}</div><div class="profile-info"><strong>${escapeHtml(state.data.member.name)}</strong><span>${state.data.member.role === 'lead' ? 'Project lead' : 'Annotator'}</span></div></div><button class="button quiet" id="logout" style="width:100%;justify-content:flex-start">↪ &nbsp; Sign out</button></div>
+          </aside>
+          <main class="main">
+            <header class="topbar"><div class="crumb">Research workspace <span style="padding:0 6px;color:#c0c8c1">/</span> ${escapeHtml(state.data.project.name)}</div><div class="top-actions"><span class="role-tag">${state.data.member.role === 'lead' ? 'Lead' : 'Annotator'}</span><button class="button quiet" id="top-logout" aria-label="Sign out">Sign out</button></div></header>
+            <div class="content" id="page-content"></div>
+          </main>
+        </div>`;
+      document.querySelectorAll('[data-page]').forEach((button) => button.addEventListener('click', () => { state.page = button.dataset.page; render(); }));
+      document.getElementById('logout').addEventListener('click', logout);
+      document.getElementById('top-logout').addEventListener('click', logout);
+      const content = document.getElementById('page-content');
+      if (state.page === 'annotate') renderAnnotate(content);
+      else if (state.page === 'adjudicate') renderAdjudicate(content);
+      else if (state.page === 'guidebook') renderGuidebook(content);
+      else if (state.page === 'team') renderTeam(content);
+      else renderDashboard(content);
+    }
+    function logout() {
+      state.code = '';
+      state.data = null;
+      sessionStorage.removeItem('annotation-code');
+      renderLogin();
+    }
+    function renderDashboard(root) {
+      const { total, complete, agreed, disputes, resolved, ownDone, annotators } = statsForProject();
+      const project = state.data.project;
+      const isLead = state.data.member.role === 'lead';
+      const overall = total ? Math.round((complete / total) * 100) : 0;
+      const agreementRate = complete ? Math.round((agreed / complete) * 100) : 0;
+      root.innerHTML = `
+        <div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project overview</div><h1>${escapeHtml(project.name)}</h1><p>${isLead ? 'A live view of annotation progress and team alignment.' : 'Your annotation progress and project status at a glance.'}</p></div><span class="date-note">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span></div>
+        <section class="stats">
+          <article class="stat"><div class="stat-top">Records <span class="stat-icon">▤</span></div><strong>${total}<small>in project</small></strong></article>
+          <article class="stat"><div class="stat-top">Fully reviewed <span class="stat-icon">✓</span></div><strong>${complete}<small>of ${total}</small></strong></article>
+          <article class="stat"><div class="stat-top">Agreement rate <span class="stat-icon">◎</span></div><strong>${complete ? `${agreementRate}%` : '—'}</strong></article>
+          <article class="stat"><div class="stat-top">${isLead ? 'Needs adjudication' : 'Your progress'} <span class="stat-icon">${isLead ? '⇄' : '↗'}</span></div><strong>${isLead ? disputes : ownDone}<small>${isLead ? 'open' : `of ${total}`}</small></strong></article>
+        </section>
+        <div class="dashboard-grid">
+          <section class="panel"><div class="panel-head"><h2>Project progress</h2><span style="color:#7c8980;font-size:11px">${overall}% complete</span></div><div class="panel-body">
+            <div class="progress-row"><span>Independent review</span><div class="progress-track"><div class="progress-fill" style="width:${total ? Math.round((project.records.reduce((sum, record) => sum + Math.min(labelCount(record), annotators), 0) / (total * Math.max(annotators, 1))) * 100) : 0}%"></div></div><span class="progress-value">${total ? Math.round((project.records.reduce((sum, record) => sum + Math.min(labelCount(record), annotators), 0) / (total * Math.max(annotators, 1))) * 100) : 0}%</span></div>
+            <div class="progress-row"><span>Reached agreement</span><div class="progress-track"><div class="progress-fill" style="width:${total ? Math.round((agreed / total) * 100) : 0}%;background:#79aeb0"></div></div><span class="progress-value">${agreed}/${total}</span></div>
+            <div class="progress-row"><span>Adjudicated</span><div class="progress-track"><div class="progress-fill" style="width:${total ? Math.round((resolved / total) * 100) : 0}%;background:#d29a5e"></div></div><span class="progress-value">${resolved}/${total}</span></div>
+          </div></section>
+          <section class="quick-card"><span class="eyebrow">${isLead ? (disputes ? `${disputes} record${disputes === 1 ? '' : 's'} to resolve` : 'Team workspace') : `${ownDone} of ${total} records labeled`}</span><h2>${isLead ? (disputes ? 'Bring the team to a decision.' : 'Keep the project moving.') : (ownDone < total ? 'Pick up where you left off.' : 'Your queue is complete.')}</h2><p>${isLead ? 'Review differing labels, apply the guidebook, and record a final decision.' : 'Work through records one at a time. Your labels stay independent until review.'}</p><button class="button" data-go="${isLead && disputes ? 'adjudicate' : 'annotate'}">${isLead && disputes ? 'Open adjudication' : 'Go to annotation'} <span>→</span></button></section>
+        </div>
+        <h2 class="section-heading">Recent records</h2>
+        <section class="panel table-wrap"><table><thead><tr><th>Record</th><th>Status</th>${isLead ? '<th>Labels</th>' : '<th>Your work</th>'}</tr></thead><tbody>${project.records.slice(0, 5).map((record, index) => {
+          const status = recordStatus(record);
+          const own = record.annotations[memberKey(state.data.member)];
+          const count = labelCount(record);
+          return `<tr><td><span style="color:#99a29b;margin-right:8px">${String(index + 1).padStart(2, '0')}</span>${escapeHtml(record.text.length > 74 ? record.text.slice(0, 74) + '…' : record.text)}</td><td><span class="status ${status === 'Agreement' || status === 'Resolved' ? 'done' : status === 'Needs review' ? 'waiting' : ''}">${status}</span></td><td>${isLead ? `${count}/${annotators} labels` : (own ? escapeHtml(own) : 'Not started')}</td></tr>`;
+        }).join('') || '<tr><td colspan="3">No records yet. Import a batch to get started.</td></tr>'}</tbody></table></section>`;
+      root.querySelector('[data-go]').addEventListener('click', (event) => { state.page = event.currentTarget.dataset.go; render(); });
+    }
+    function renderAnnotate(root) {
+      const project = state.data.project;
+      const record = project.records.find((entry) => !entry.annotations[memberKey(state.data.member)]);
+      const done = project.records.filter((entry) => entry.annotations[memberKey(state.data.member)]).length;
+      const guide = project.guidebook.split('\n').filter(Boolean).slice(0, 3).join('\n\n');
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Independent review</div><h1>Annotate records</h1><p>Choose the label that best follows this project's guidebook.</p></div><span class="date-note">${done} / ${project.records.length} completed</span></div>
+        ${record ? `<div class="task-layout"><section class="panel task-card"><div class="task-progress"><span>Record ${done + 1} <span style="color:#bdc5be">/</span> ${project.records.length}</span><span>${project.records.length ? Math.round(done / project.records.length * 100) : 0}% complete</span></div><div class="task-copy"><span class="task-number">Statement to review</span><p class="task-text">${escapeHtml(record.text)}</p><div class="label-list">${project.labels.map((label, index) => `<button type="button" class="label-option" data-label="${escapeHtml(label)}"><span class="radio-mark">✓</span><span>${escapeHtml(label)}</span><span class="key">${index + 1}</span></button>`).join('')}</div></div><div class="task-footer"><button class="button" id="submit-label" disabled>Submit label <span>→</span></button></div></section><aside class="panel guide-note"><h3>Quick guide</h3><pre>${escapeHtml(guide || 'No project guidebook has been added yet.')}</pre><button class="text-button" id="open-guide">Read full guidebook →</button></aside></div>`
+        : `<section class="panel empty-state"><div class="empty-symbol">✓</div><h2>You're all caught up</h2><p>You've labeled all ${project.records.length} records assigned to this project. New records will appear here when the project lead adds them.</p></section>`}`;
+      root.querySelectorAll('[data-label]').forEach((button) => button.addEventListener('click', () => {
+        state.selectedLabel = button.dataset.label;
+        root.querySelectorAll('[data-label]').forEach((item) => item.classList.toggle('selected', item === button));
+        root.querySelector('#submit-label').disabled = false;
+      }));
+      const submit = root.querySelector('#submit-label');
+      if (submit) submit.addEventListener('click', async () => {
+        if (!state.selectedLabel || state.busy) return;
+        state.busy = true;
+        submit.disabled = true;
+        try {
+          await request('/api/annotate', { recordId: record.id, label: state.selectedLabel });
+          await loadState();
+          state.page = 'annotate';
+          render();
+          toast('Label saved. Next record is ready.');
+        } catch (error) { toast(error.message); submit.disabled = false; }
+        finally { state.busy = false; }
+      });
+      const openGuide = root.querySelector('#open-guide');
+      if (openGuide) openGuide.addEventListener('click', () => { state.page = 'guidebook'; render(); });
+    }
+    function renderAdjudicate(root) {
+      const { project } = state.data;
+      const annotators = state.data.roster.filter((person) => person.role === 'annotator' && person.active !== false);
+      const disagreements = project.records.filter((record) => labelCount(record) >= annotators.length && annotators.length > 0 && new Set(Object.values(record.annotations)).size > 1 && !record.adjudication);
+      const waiting = project.records.filter((record) => annotators.length < 2 || labelCount(record) < annotators.length);
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project lead</div><h1>Adjudication</h1><p>Resolve records where annotators reached different conclusions.</p></div><span class="status ${disagreements.length ? 'waiting' : 'done'}">${disagreements.length} open</span></div>
+        ${disagreements.length ? `<div class="record-list">${disagreements.map((record, index) => `<section class="panel dispute-card"><div class="task-number" style="margin-bottom:9px">Disagreement ${index + 1}</div><p class="dispute-text">${escapeHtml(record.text)}</p><div class="decision-row">${annotators.map((person) => `<span class="decision">${escapeHtml(person.name)} <b>${escapeHtml(record.annotations[memberKey(person)] || 'No label')}</b></span>`).join('')}</div><div class="resolve-row"><select aria-label="Final decision" data-choice="${record.id}"><option value="">Choose final label…</option>${project.labels.map((label) => `<option value="${escapeHtml(label)}">${escapeHtml(label)}</option>`).join('')}</select><button class="button" data-resolve="${record.id}">Resolve</button></div></section>`).join('')}</div>`
+        : `<section class="panel empty-state"><div class="empty-symbol">✓</div><h2>No disagreements to resolve</h2><p>When all annotators have labeled a record and their choices differ, it will appear here.</p></section>`}
+        ${waiting.length ? `<p style="margin:15px 0;color:var(--muted);font-size:12px">${waiting.length} ${waiting.length === 1 ? 'record is' : 'records are'} still waiting for independent labels.</p>` : ''}`;
+      root.querySelectorAll('[data-resolve]').forEach((button) => button.addEventListener('click', async () => {
+        const recordId = button.dataset.resolve;
+        const label = root.querySelector(`[data-choice="${recordId}"]`).value;
+        if (!label) return toast('Choose a final label first.');
+        button.disabled = true;
+        try {
+          await request('/api/adjudicate', { recordId, label });
+          await loadState();
+          state.page = 'adjudicate';
+          render();
+          toast('Final decision recorded.');
+        } catch (error) { toast(error.message); button.disabled = false; }
+      }));
+    }
+    function renderGuidebook(root) {
+      const { project } = state.data;
+      const isLead = state.data.member.role === 'lead';
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project reference</div><h1>Guidebook</h1><p>Shared rules and label definitions for ${escapeHtml(project.name)}.</p></div>${isLead ? '<span class="status done">Lead editable</span>' : '<span class="status">Read only</span>'}</div>
+        <div class="guide-layout"><section class="panel guide-editor">${isLead ? `<label class="field-label" for="project-name">Project name</label><input class="text-input" id="project-name" value="${escapeHtml(project.name)}"><label class="field-label" for="guide-text">Annotation and adjudication rules</label><textarea id="guide-text" placeholder="Describe the task, define labels, add examples, and explain how to handle uncertainty.">${escapeHtml(project.guidebook)}</textarea><label class="field-label">Project labels</label><div class="label-editor"><input class="text-input" id="new-label" placeholder="Add a label"><button class="button secondary" id="add-label">Add label</button></div><div class="label-chips" id="label-chips">${project.labels.map((label, index) => `<button class="label-chip" type="button" data-remove-label="${index}" title="Remove label">${escapeHtml(label)} ×</button>`).join('')}</div><button class="button" id="save-guide">Save guidebook</button>` : `<h2 style="margin:0 0 16px;font:700 16px Manrope,sans-serif">${escapeHtml(project.name)}</h2><pre style="margin:0;color:#536157;font:400 13px/1.8 'DM Sans',sans-serif;white-space:pre-wrap">${escapeHtml(project.guidebook || 'No guidebook has been added yet.')}</pre><div class="label-chips" style="margin-top:22px">${project.labels.map((label) => `<span class="label-chip">${escapeHtml(label)}</span>`).join('')}</div>`}</section>
+        <aside class="panel guide-meta"><h3>What belongs here</h3><p>Keep this project’s decision rules in one place so the team applies them consistently.</p><ol><li>What to annotate</li><li>Definitions for every label</li><li>How to handle edge cases</li><li>Examples that clarify decisions</li><li>How adjudication should work</li></ol></aside></div>`;
+      if (!isLead) return;
+      const labels = [...project.labels];
+      const renderChips = () => {
+        const chips = root.querySelector('#label-chips');
+        chips.innerHTML = labels.map((label, index) => `<button class="label-chip" type="button" data-remove-label="${index}" title="Remove label">${escapeHtml(label)} ×</button>`).join('');
+        chips.querySelectorAll('[data-remove-label]').forEach((button) => button.addEventListener('click', () => {
+          if (labels.length <= 1) return toast('A project needs at least one label.');
+          labels.splice(Number(button.dataset.removeLabel), 1);
+          renderChips();
+        }));
+      };
+      renderChips();
+      root.querySelector('#add-label').addEventListener('click', () => {
+        const input = root.querySelector('#new-label');
+        const value = input.value.trim();
+        if (!value) return;
+        if (labels.some((label) => label.toLowerCase() === value.toLowerCase())) return toast('That label already exists.');
+        labels.push(value);
+        input.value = '';
+        renderChips();
+      });
+      root.querySelector('#new-label').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); root.querySelector('#add-label').click(); } });
+      root.querySelector('#save-guide').addEventListener('click', async () => {
+        try {
+          await request('/api/project-update', { name: root.querySelector('#project-name').value, guidebook: root.querySelector('#guide-text').value, labels });
+          await loadState();
+          state.page = 'guidebook';
+          render();
+          toast('Guidebook saved for this project.');
+        } catch (error) { toast(error.message); }
+      });
+    }
+    function renderTeam(root) {
+      const roster = state.data.roster || [];
+      root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project operations</div><h1>Team & data</h1><p>Invite collaborators, create projects, and load records in batches.</p></div><button class="button secondary" id="new-project">＋ New project</button></div>
+        <section class="panel"><div class="team-head"><h2>Project members</h2><button class="button" id="invite-member">＋ Invite annotator</button></div><div style="padding:0 19px;color:#78827c;font-size:11px">Invite codes are shown once when created; save and share them securely.</div><div class="table-wrap"><table><thead><tr><th>Contributor</th><th>Role</th><th>Access</th><th>Progress</th><th></th></tr></thead><tbody>${roster.map((person) => {
+          const done = state.data.project.records.filter((record) => record.annotations[memberKey(person)]).length;
+          const active = person.active !== false;
+          const access = `<span class="status ${active ? 'done' : ''}">${active ? 'Active' : 'Disabled'}</span>`;
+          const revoke = person.role === 'annotator' && active ? `<button class="button quiet" type="button" data-revoke="${escapeHtml(memberKey(person))}">Revoke</button>` : '';
+          return `<tr><td>${escapeHtml(person.name)}</td><td>${person.role === 'lead' ? 'Project lead' : 'Annotator'}</td><td>${access}</td><td>${person.role === 'lead' ? 'Manage project' : `${done} / ${state.data.project.records.length}`}</td><td>${revoke}</td></tr>`;
+        }).join('')}</tbody></table></div></section>
+        <section class="panel import-panel"><h2>Import records</h2><p>Upload a CSV and use its first column, or paste one record per line. Records are added to both annotators’ queues.</p><div class="import-actions"><input class="file-input" id="csv-file" type="file" accept=".csv,text/csv"><button class="button secondary" id="import-file">Import CSV</button></div><label class="field-label" for="paste-records">Or paste records</label><textarea id="paste-records" style="min-height:120px" placeholder="One record per line"></textarea><div class="import-actions" style="justify-content:space-between;margin-top:12px"><span style="color:#89958d;font-size:11px">${state.data.project.records.length.toLocaleString()} records in this project</span><button class="button" id="import-paste">Add records</button></div></section>`;
+      root.querySelectorAll('[data-revoke]').forEach((button) => button.addEventListener('click', async () => {
+        if (!window.confirm('Revoke this annotator’s access code? They will no longer be able to sign in.')) return;
+        try {
+          await request('/api/revoke', { memberId: button.dataset.revoke, memberCode: button.dataset.revoke });
+          await loadState();
+          state.page = 'team';
+          render();
+          toast('Annotator access revoked.');
+        } catch (error) { toast(error.message); }
+      }));
+      root.querySelector('#invite-member').addEventListener('click', async () => {
+        const name = window.prompt('Name for the new annotator:');
+        if (!name || !name.trim()) return;
+        try {
+          const result = await request('/api/invite', { name });
+          await loadState();
+          state.page = 'team';
+          render();
+          revealCode(`Share this one-time access code with ${result.name}. It cannot be recovered later.`, result.code);
+        }
+        catch (error) { toast(error.message); }
+      });
+      root.querySelector('#new-project').addEventListener('click', async () => {
+        const name = window.prompt('New project name:');
+        if (!name || !name.trim()) return;
+        const guidebook = window.prompt('Add a short guidebook for this project:') || '';
+        const labels = window.prompt('Project labels, separated by commas:', 'Supported, Unsupported, Unclear') || '';
+        try {
+          const result = await request('/api/project', { name, guidebook, labels: labels.split(',').map((label) => label.trim()).filter(Boolean) });
+          state.code = result.code;
+          sessionStorage.setItem('annotation-code', state.code);
+          await loadState();
+          state.page = 'team';
+          render();
+          revealCode('Save your new project lead access code. It will only be shown once.', result.code);
+          toast('Project created. Invite annotators and import records to get started.');
+        } catch (error) { toast(error.message); }
+      });
+      async function importRecords(records) {
+        const cleaned = records.map((text) => String(text).trim()).filter(Boolean);
+        if (!cleaned.length) return toast('No non-empty records found.');
+        try {
+          const result = await request('/api/records', { records: cleaned });
+          await loadState(); state.page = 'team'; render(); toast(`${result.added.toLocaleString()} records added to the project.`);
+        } catch (error) { toast(error.message); }
+      }
+      root.querySelector('#import-paste').addEventListener('click', () => importRecords(root.querySelector('#paste-records').value.split(/\r?\n/)));
+      root.querySelector('#import-file').addEventListener('click', async () => {
+        const file = root.querySelector('#csv-file').files[0];
+        if (!file) return toast('Choose a CSV file first.');
+        const text = await file.text();
+        const rows = text.split(/\r?\n/).filter((line) => line.trim()).map((line, index) => {
+          const match = line.match(/^\s*"((?:[^"]|"")*)"(?:,|$)/);
+          return match ? match[1].replace(/""/g, '"') : line.split(',')[0].trim().replace(/^"|"$/g, '');
+        });
+        await importRecords(rows);
+      });
+    }
+    document.addEventListener('keydown', (event) => {
+      if (state.page !== 'annotate' || !state.data || event.target.matches('input, textarea, select')) return;
+      const index = Number(event.key) - 1;
+      if (index >= 0 && index < state.data.project.labels.length) {
+        const option = document.querySelector(`[data-label="${CSS.escape(state.data.project.labels[index])}"]`);
+        if (option) option.click();
+      }
+    });
+    async function initialize() {
+      try { state.config = await request('/api/status'); }
+      catch { state.config = { setupAvailable: false, sampleAccess: false }; }
+      if (state.code) loadState(); else renderLogin();
+    }
+    initialize();
+  </script>
+</body>
+</html>
