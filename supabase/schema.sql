@@ -51,7 +51,9 @@ alter table public.records enable row level security;
 alter table public.annotations enable row level security;
 
 revoke all on public.projects, public.members, public.records, public.annotations from anon, authenticated;
+grant usage on schema public to service_role;
 grant all on public.projects, public.members, public.records, public.annotations to service_role;
+grant usage, select on all sequences in schema public to service_role;
 
 create or replace function public.create_project(
   p_name text,
