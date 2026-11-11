@@ -7,7 +7,7 @@ A small research-annotation MVP with project-specific guidebooks, independent la
 Requires Node.js 18 or newer. From this folder, run:
 
 ```powershell
-node server.js
+npm start
 ```
 
 Open http://localhost:3000. The first run creates `data.json` with a sample project and records.
@@ -47,4 +47,4 @@ GitHub is the source repository, not the live host. Vercel's GitHub connection a
 
 ## Local development
 
-`node server.js` still runs the original sample workflow at http://localhost:3000 using `data.json`. That file is local-only and ignored by Git. Local demo access codes are not enabled in the hosted API.
+`npm start` runs the original sample workflow at http://localhost:3000 using `data.json`. The local-only server lives in `scripts/local-server.js` so Vercel does not package it as a serverless function. `data.json` is ignored by Git, and local demo access codes are not enabled in the hosted API.

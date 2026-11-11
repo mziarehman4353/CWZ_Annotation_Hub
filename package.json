@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "node server.js",
-    "check": "node --check server.js && node --check lib/api.js && node --check \"api/[action].js\""
+    "start": "node scripts/local-server.js",
+    "check": "node --check scripts/local-server.js && node --check lib/api.js && node --check \"api/[action].js\""
   }
 }
