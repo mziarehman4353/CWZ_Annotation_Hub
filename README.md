@@ -55,3 +55,13 @@ GitHub is the source repository, not the live host. Vercel's GitHub connection a
 `npm start` runs the same API as the hosted application at http://localhost:3000. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD`. With Supabase configured it uses your database; otherwise it uses local `data.json` and migrates existing demo data. A fresh local store starts empty; use Admin Login to create your first project. Existing sample codes work only if their sample members are already in your local data. The local-only server lives in `scripts/local-server.js` so Vercel does not package it as a serverless function. `data.json` is ignored by Git, and local demo access codes are not enabled in the hosted API.
 
 The dashboard shows per-label submission and final-decision counts, exact agreement, and Fleiss' kappa for fully reviewed records with at least two active annotators. These are agreement metrics, not accuracy against a gold standard. Offline CSV uploads accept `record_id,label`; valid rows are saved and invalid/blank rows are reported as skipped. Duplicate record IDs reject the upload before changes. Legacy Word `.doc` and scanned PDFs without text require conversion to DOCX or a searchable PDF first. Email invitations require a configured provider in local and hosted environments.
+
+## Send through Gmail without a custom domain
+
+The app also supports Gmail SMTP on Vercel. Set these Production environment variables and redeploy:
+
+- `EMAIL_PROVIDER=gmail`
+- `GMAIL_USER=mziarehman4353@gmail.com`
+- `GMAIL_APP_PASSWORD`: a Google App Password for that account (not its regular password).
+
+Enable Google 2-Step Verification, then create the app password at https://myaccount.google.com/apppasswords. Save it only in Vercel or your local ignored `.env`; never commit or share it. Some accounts do not offer app passwords. Gmail sending limits and connection restrictions still apply. The Gmail sender is always `GMAIL_USER`; existing Resend settings are ignored while Gmail is selected. Set `EMAIL_PROVIDER=resend` to switch back. Invitations and administrator notifications use the selected provider. Code deployment alone does not activate Gmail: the environment variables must be saved and redeployed.
