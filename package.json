@@ -4,6 +4,11 @@
   "private": true,
   "scripts": {
     "start": "node scripts/local-server.js",
-    "check": "node --check scripts/local-server.js && node --check lib/api.js && node --check \"api/[action].js\""
+    "check": "node --check scripts/local-server.js && node --check lib/api.js && node --check lib/local-db.js && node --check \"api/[action].js\""
+  },
+  "dependencies": {
+    "mammoth": "^1.13.0",
+    "papaparse": "^5.7.0",
+    "pdf-parse": "^1.1.1"
   }
 }

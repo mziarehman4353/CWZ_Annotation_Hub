@@ -22,20 +22,25 @@ Use a separate browser session or sign out to try another role. The lead can edi
 
 ## Importing records
 
-As the lead, open **Team & data**. Upload a CSV (the first column is used) or paste one record per line. A 1,000-record batch is supported.
+As the lead, open **Team & data**. Upload a CSV, preview its columns, select the text to annotate and an optional unique ID column or paste one record per line. A 1,000-record batch is supported.
 
 ## Deploy with Vercel and Supabase
 
-The hosted version keeps the UI on Vercel and stores project data in Supabase Postgres. Invite codes are random, shown once, and stored as SHA-256 hashes. The Supabase service-role key is used only by the Vercel API function; it is never sent to the browser. Direct anonymous database access is disabled by the schema's row-level security policies.
+The hosted version keeps the UI on Vercel and stores project data in Supabase Postgres. Access codes are random, emailed once, and stored as SHA-256 hashes. The Supabase service-role key is used only by the Vercel API function; it is never sent to the browser. Direct anonymous database access is disabled by the schema's row-level security policies.
 
-1. Create a Supabase project and open **SQL Editor**. Run [`supabase/schema.sql`](supabase/schema.sql) once.
+1. Create a Supabase project and open **SQL Editor**. Run [`supabase/schema.sql`](supabase/schema.sql). For an existing installation, run it again after updates; the schema uses additive/idempotent changes.
 2. Create a private GitHub repository and upload this project. Keep `data.json`, `.env` files, and service keys out of Git; `.gitignore` already excludes them.
-3. Import the repository in Vercel. Set these environment variables for Production:
+3. Import the repository in Vercel. Set these environment variables for Production and Preview:
 	- `SUPABASE_URL`: the Supabase project URL.
 	- `SUPABASE_SERVICE_ROLE_KEY`: the server-side service-role key from Supabase API settings. Never use this as a browser/anon key or commit it.
 	- `SETUP_KEY`: a temporary, strong random string used once to create the first project.
+    - `ADMIN_PASSWORD`: a strong, unique password for the **Admin Login** button.
+    - `ADMIN_EMAIL`: `mziarehman4353@gmail.com` for activity notices.
+    - `RESEND_API_KEY` and `EMAIL_FROM`: required for access-code emails and notifications. Use a Resend API key and a verified sender address/domain. Without these, email invites are disabled.
 4. Deploy. The first-visit screen asks for `SETUP_KEY`, project name, labels, and guidebook. Save the one-time lead access code when it is displayed.
 5. After the first project is created, remove `SETUP_KEY` from Vercel and redeploy. The API also refuses bootstrap once any project exists.
+
+Global admins can create projects, assign project managers, and revoke members. A project manager can edit only their project, invite annotators, manage records, and adjudicate. Annotators can download a CSV with `record_id` and `label` columns, work offline, then upload it; imported labels are matched by stable record ID. CSV dataset imports show a preview and require choosing the text column, with an optional ID column. Project managers can upload a PDF or DOCX guidebook (up to 2 MB); its text is extracted for the in-app guide, and the original file can be downloaded.
 
 Generate a setup key locally with:
 
@@ -47,4 +52,6 @@ GitHub is the source repository, not the live host. Vercel's GitHub connection a
 
 ## Local development
 
-`npm start` runs the original sample workflow at http://localhost:3000 using `data.json`. The local-only server lives in `scripts/local-server.js` so Vercel does not package it as a serverless function. `data.json` is ignored by Git, and local demo access codes are not enabled in the hosted API.
+`npm start` runs the same API as the hosted application at http://localhost:3000. Copy `.env.example` to `.env` and set `ADMIN_PASSWORD`. With Supabase configured it uses your database; otherwise it uses local `data.json` and migrates existing demo data. A fresh local store starts empty; use Admin Login to create your first project. Existing sample codes work only if their sample members are already in your local data. The local-only server lives in `scripts/local-server.js` so Vercel does not package it as a serverless function. `data.json` is ignored by Git, and local demo access codes are not enabled in the hosted API.
+
+The dashboard shows per-label submission and final-decision counts, exact agreement, and Fleiss' kappa for fully reviewed records with at least two active annotators. These are agreement metrics, not accuracy against a gold standard. Offline CSV uploads accept `record_id,label`; valid rows are saved and invalid/blank rows are reported as skipped. Duplicate record IDs reject the upload before changes. Legacy Word `.doc` and scanned PDFs without text require conversion to DOCX or a searchable PDF first. Email invitations require a configured provider in local and hosted environments.
