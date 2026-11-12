@@ -81,7 +81,7 @@ test('complete multi-field workflow, isolation, locks, history, package and froz
     assert.equal(report.items[0].finalized, true);
     assert.equal(report.statistics[0].fields[1].rawAgreement, 0, 'adjudication does not change original agreement');
     assert.equal((await call('research-freeze')).status, 409, 'unfinished second item prevents freeze');
-    assert.equal((await save('r2', values)).status, 200);
+    assert.equal((await save('r2', values, { codebookAcknowledged: false })).status, 200, 'codebook acknowledgement applies across records of this schema');
     assert.equal((await call('research-reopen', { recordId: 'r2', schemaId, memberId: 'a', reason: 'Correct annotation' })).status, 200);
     assert.equal((await save('r2', { ...values, intent: 'B' }, { revision: 2 })).status, 200);
     assert.equal((await save('r2', { ...values, intent: 'B' }, {}, 'b')).status, 200);

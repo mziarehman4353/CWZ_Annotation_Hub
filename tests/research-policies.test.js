@@ -37,6 +37,7 @@ test('numeric tolerances, set comparisons, escalation and schema versions preser
   const oldAnswers=JSON.stringify(studyData.snapshot.answers);
   const next=studyData.run('research-publish',{datasetId:'d',annotatorIds:['a','b'],fields,confirmReannotation:true}).schema;
   assert.equal(next.version,2); assert.equal(studyData.snapshot.schemas.length,2); assert.equal(JSON.stringify(studyData.snapshot.answers),oldAnswers);
+  assert.throws(()=>studyData.run('research-save',{recordId:'r',schemaId:next.id,values:{score:0.5,tags:['X'],note:'New version'},submit:true},{actor:'a',manager:false}),/Acknowledge/);
   assert.equal(research.view(studyData.snapshot,{...studyData.context,actor:'a',manager:false}).items[0].submission,null);
   assert.equal(research.view(studyData.snapshot,studyData.context).statistics[0].fields[0].observations,0);
 });

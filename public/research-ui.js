@@ -1,4 +1,83 @@
 /* Dynamic, versioned annotation forms. Uses the existing authenticated API client. */
+let researchPending = [], researchPendingKey = '', researchFlushing = false;
+const researchDraftFlights = new Map();
+function researchJobKey(schemaId, recordId) { return `${state.data.project.id}:${state.data.member.id}:${schemaId}:${recordId}`; }
+function researchPersistPending() { if (researchPendingKey) sessionStorage.setItem(researchPendingKey, JSON.stringify(researchPending)); }
+function researchHasPending() { return researchPending.length > 0; }
+function researchSameValues(a, b) {
+  const canonical = value => Array.isArray(value) ? value.map(canonical).sort() : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+function researchApplyPending(job) {
+  const item = state.data.research?.items.find(row => row.record_id === job.recordId && row.schema_id === job.schemaId);
+  if (!item) return;
+  item.serverRevision = item.serverRevision ?? item.submission?.revision ?? job.revision;
+  item.submission = { ...item.submission, status: 'pending', revision: item.serverRevision, values: job.values, notes: job.notes, codebook_acknowledged_at: job.acknowledgedAt };
+}
+function hydrateResearchQueue() {
+  const key = `research-pending:${state.data.project.id}:${state.data.member.id}`;
+  if (researchPendingKey !== key) {
+    researchPendingKey = key;
+    try { researchPending = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch { researchPending = []; }
+    if (!Array.isArray(researchPending)) researchPending = [];
+  }
+  for (const job of researchPending) researchApplyPending(job);
+  queueMicrotask(flushResearchQueue);
+}
+function updateResearchQueueNotice() {
+  const progress = document.querySelector('[data-research-progress]');
+  if (progress && state.data?.research) {
+    const items = state.data.research.items.filter(item => item.assigned);
+    const saved = items.filter(item => item.submission?.status === 'submitted').length;
+    const pending = items.filter(item => item.submission?.status === 'pending').length;
+    progress.textContent = `${saved + pending} / ${items.length} completed. ${saved} saved and locked${pending ? `; ${pending} saving in the background` : ''}.`;
+  }
+  let box = document.getElementById('research-queue-notice');
+  if (!box && researchPending.length && document.querySelector('.content')) { box = document.createElement('div'); box.id = 'research-queue-notice'; box.className = 'panel'; box.style.cssText = 'padding:16px;margin-bottom:16px'; box.setAttribute('role','status'); document.querySelector('.content').prepend(box); }
+  if (!box) return;
+  box.hidden = !researchPending.length;
+  const failed = researchPending.find(job => job.error);
+  box.innerHTML = failed ? `<b>Not saved yet:</b> ${researchPending.length} record(s) safely queued in this tab. ${escapeHtml(failed.error)} <button class="button secondary" data-retry-research>Retry saving</button>` : `Saving ${researchPending.length} record(s) in the background. You can continue annotating.`;
+  const retry = box.querySelector('[data-retry-research]');
+  if (retry) retry.onclick = () => { researchPending.forEach(job => delete job.error); researchPersistPending(); flushResearchQueue(); };
+}
+async function flushResearchQueue() {
+  if (researchFlushing || !researchPending.length || researchPending[0].error) return updateResearchQueueNotice();
+  researchFlushing = true;
+  try {
+    while (researchPending.length) {
+      const job = researchPending[0];
+      if (job.error) break;
+      try {
+        const key = researchJobKey(job.schemaId, job.recordId);
+        const draft = researchDraftFlights.get(key);
+        if (draft) await draft.catch(() => {});
+        const item = state.data.research.items.find(row => row.record_id === job.recordId && row.schema_id === job.schemaId);
+        const revision = item?.serverRevision ?? job.revision;
+        let result;
+        try {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try { result = await researchRequest('save', { recordId: job.recordId, schemaId: job.schemaId, revision, values: job.values, notes: job.notes, submit: true, codebookAcknowledged: true }); break; }
+            catch (error) { if (attempt === 2 || !/Research data changed/i.test(error.message)) throw error; }
+          }
+        }
+        catch (failure) {
+          // A response can be lost after a successful commit. Confirm the exact
+          // locked answers before treating a retry as already saved.
+          const fresh = await researchRequest('state', {}).catch(() => null);
+          const saved = fresh?.items.find(row => row.record_id === job.recordId && row.schema_id === job.schemaId)?.submission;
+          if (saved?.status !== 'submitted' || !researchSameValues(saved.values, job.values) || (saved.notes || '') !== job.notes) throw failure;
+          result = { submission: saved, values: saved.values };
+        }
+        if (item) { item.submission = { ...result.submission, values: result.values }; item.serverRevision = result.submission.revision; }
+        researchPending.shift(); researchPersistPending();
+        try { localStorage.removeItem(job.storageKey); } catch {}
+      } catch (error) { job.error = error.message; researchPersistPending(); break; }
+    }
+  } finally { researchFlushing = false; updateResearchQueueNotice(); }
+}
+window.addEventListener('beforeunload', event => { if (researchHasPending()) { event.preventDefault(); event.returnValue = ''; } });
+
 function renderLogin(errorMessage = '') {
   renderLegacyLogin(errorMessage);
   const button = document.createElement('button'); button.type = 'button'; button.className = 'button secondary full'; button.style.marginTop = '12px'; button.textContent = 'Sign in with email and password';
@@ -43,6 +122,7 @@ const npcResearchFields = () => [
 
 function renderTeam(root) {
   renderLegacyTeam(root);
+  renderResearchDatasetTable(root);
   const section = document.createElement('section');
   section.className = 'panel'; section.style.cssText = 'padding:24px;margin-top:24px';
   root.prepend(section);
@@ -143,15 +223,25 @@ function researchContext(record) {
 function renderResearchAnnotate(root) {
   const data = state.data.research;
   const assigned = data.items.filter(item => item.assigned);
-  const item = assigned.find(row => row.record_id === state.researchRecordId) || assigned.find(row => row.submission?.status !== 'submitted');
-  const done = assigned.filter(row => row.submission?.status === 'submitted').length;
+  const item = assigned.find(row => row.record_id === state.researchRecordId) || assigned.find(row => !['submitted','pending'].includes(row.submission?.status));
+  const done = assigned.filter(row => ['submitted','pending'].includes(row.submission?.status)).length;
   root.innerHTML = `<div class="page-head"><div><h1>Independent annotation</h1><p>${done} / ${assigned.length} items submitted and locked. Each item contains its configured questions.</p></div><button class="button secondary" id="research-legacy">Single-label datasets</button></div><label class="field-label" for="research-jump">Review an assigned item</label><select class="text-input" id="research-jump"><option value="">Next unfinished item</option>${assigned.map((row, i) => `<option value="${escapeHtml(row.record_id)}" ${item?.record_id === row.record_id ? 'selected' : ''}>Item ${i + 1} — ${row.submission?.status || 'not started'}</option>`).join('')}</select><div id="research-workspace"></div>`;
   root.querySelector('#research-legacy').onclick = () => { state.researchLegacy = true; render(); };
+  root.querySelector('.page-head p').setAttribute('data-research-progress','');
+  updateResearchQueueNotice();
   root.querySelector('#research-jump').onchange = event => { state.researchRecordId = event.target.value; render(); };
-  if (!item) { root.querySelector('#research-workspace').innerHTML = '<section class="panel" style="padding:24px;margin-top:16px"><h2>No unfinished assigned items</h2><p>You can revisit submitted answers using the item selector. Ask a manager to reopen an answer if it needs a correction.</p></section>'; return; }
+  if (!item) {
+    root.querySelector('#research-workspace').innerHTML = `<section class="panel" style="padding:24px;margin-top:16px"><h2>No unfinished assigned items</h2><p>You can revisit submitted answers using the item selector. Ask a manager to reopen an answer if it needs a correction.</p>${assigned.length ? '<button class="button secondary" data-finish-previous>Previous record</button>' : ''}</section>`;
+    const previous = root.querySelector('[data-finish-previous]');
+    if (previous) previous.onclick = () => { state.researchRecordId = assigned.at(-1).record_id; renderResearchAnnotate(root); updateResearchQueueNotice(); };
+    return;
+  }
   const record = state.data.project.records.find(row => row.id === item.record_id);
   const schema = data.schemas.find(row => row.id === item.schema_id);
-  const locked = item.submission?.status === 'submitted' || data.frozen;
+  const locked = ['submitted','pending'].includes(item.submission?.status) || data.frozen;
+  const ackKey = `research-codebook:${state.data.project.id}:${state.data.member.id}:${schema.id}`;
+  let acknowledged = assigned.some(row => row.schema_id === schema.id && row.submission?.codebook_acknowledged_at);
+  try { acknowledged = acknowledged || localStorage.getItem(ackKey) === 'yes'; } catch {}
   const storageKey = `research-draft:${state.data.project.id}:${state.data.member.id}:${schema.id}:${record.id}`;
   let saved;
   try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch {}
@@ -160,6 +250,18 @@ function renderResearchAnnotate(root) {
   const workspace = root.querySelector('#research-workspace');
   workspace.innerHTML = `<section class="panel" style="padding:24px;margin-top:16px"><p>Schema version ${schema.version} · ${schema.fields.length} questions</p><p class="task-text" style="white-space:pre-wrap">${escapeHtml(record.text)}</p>${researchContext(record)}<details><summary>Codebook for this version</summary><pre style="white-space:pre-wrap">${escapeHtml(schema.guidebook || 'Follow the field definitions below.')}</pre></details><fieldset id="research-form" style="border:0;padding:0" ${locked ? 'disabled' : ''}>${schema.fields.map(field => researchInput(field, values[field.key], 'annotate')).join('')}<label class="field-label" for="research-notes">Optional annotation note</label><textarea id="research-notes" class="text-input">${escapeHtml(recover ? saved.notes || '' : item.submission?.notes || '')}</textarea><label style="display:block;margin:16px 0"><input type="checkbox" id="research-ack"> I have read the codebook and definitions for version ${schema.version}.</label><div class="top-actions"><button class="button secondary" id="research-save-draft">Save draft</button><button class="button" id="research-submit">Save & Next — submit and lock</button></div></fieldset><p id="research-save-status" role="status">${locked ? 'Submitted answers are locked. A manager must record a reason to reopen them.' : recover ? 'Recovered an unsent draft from this browser.' : 'Draft changes are preserved in this browser as you type. Save draft to sync across devices.'}</p></section>`;
   let saving = false, draftTimer, generation = 0;
+  const acknowledgement = workspace.querySelector('#research-ack');
+  acknowledgement.checked = acknowledged;
+  acknowledgement.closest('label').hidden = acknowledged || locked;
+  acknowledgement.onchange = () => { if (acknowledgement.checked) { acknowledged = true; try { localStorage.setItem(ackKey, 'yes'); } catch {} acknowledgement.closest('label').hidden = true; } };
+  const index = assigned.indexOf(item);
+  workspace.querySelector('section').insertAdjacentHTML('afterbegin', `<h2 data-current-record>Record ${index + 1} of ${assigned.length}</h2>`);
+  const navigation = document.createElement('div'); navigation.className = 'top-actions'; navigation.style.margin = '16px 0';
+  navigation.innerHTML = `<button class="button secondary" id="research-previous" ${index === 0 ? 'disabled' : ''}>Previous</button>${locked ? '<button class="button secondary" id="research-next">Next</button>' : ''}`;
+  workspace.prepend(navigation);
+  workspace.querySelector('#research-previous').onclick = () => { cache(false); clearTimeout(draftTimer); state.researchRecordId = assigned[index - 1].record_id; renderResearchAnnotate(root); updateResearchQueueNotice(); };
+  const next = workspace.querySelector('#research-next');
+  if (next) next.onclick = () => { state.researchRecordId = assigned[index + 1]?.record_id || ''; renderResearchAnnotate(root); updateResearchQueueNotice(); };
   function updateConditional() {
     const values = {};
     const groups = [...workspace.querySelector('#research-form').children].filter(element => element.tagName === 'FIELDSET');
@@ -201,27 +303,59 @@ function renderResearchAnnotate(root) {
   workspace.addEventListener('input', cache);
   workspace.addEventListener('change', cache);
   async function save(submit, automatic = false) {
+    if (submit) {
+      if (!acknowledgement.checked && !acknowledged) return toast('Acknowledge the codebook once before starting this version.');
+      clearTimeout(draftTimer); cache(false);
+      const values = researchRead(workspace, schema.fields);
+      const groups = [...workspace.querySelector('#research-form').children].filter(element => element.tagName === 'FIELDSET');
+      for (const [i, field] of schema.fields.entries()) {
+        if (groups[i]?.hidden) continue;
+        const value = values[field.key];
+        if (field.required !== false && (value === undefined || value === '' || (Array.isArray(value) && !value.length))) return toast(`Answer ${field.name} before continuing.`);
+        const control = groups[i]?.querySelector('input[type="number"]');
+        if (control && !control.checkValidity()) { control.reportValidity(); return; }
+      }
+      if (researchPending.some(job => job.recordId === record.id && job.schemaId === schema.id)) return;
+      const job = { recordId: record.id, schemaId: schema.id, values, notes: workspace.querySelector('#research-notes').value, revision: item.serverRevision ?? item.submission?.revision ?? 0, storageKey, acknowledgedAt: new Date().toISOString() };
+      researchPending.push(job);
+      try { researchPersistPending(); } catch { researchPending.pop(); return toast('This browser could not preserve the pending record. Free storage and retry.'); }
+      try { localStorage.setItem(ackKey, 'yes'); } catch {}
+      researchApplyPending(job);
+      state.researchRecordId = assigned[index + 1]?.record_id || '';
+      renderResearchAnnotate(root); updateResearchQueueNotice();
+      flushResearchQueue();
+      return;
+    }
     if (saving) return;
-    if (submit && !workspace.querySelector('#research-ack').checked) return toast('Acknowledge the current codebook before submitting.');
     clearTimeout(draftTimer);
     cache(false); saving = true;
     const savedGeneration = generation;
     if (!automatic) workspace.querySelector('#research-form').disabled = true;
-    workspace.querySelectorAll('button').forEach(button => button.disabled = true);
+    if (!automatic) workspace.querySelectorAll('button').forEach(button => button.disabled = true);
+    const flightKey = researchJobKey(schema.id, record.id);
+    let operation;
     try {
-      const result = await researchRequest('save', { recordId: record.id, schemaId: schema.id, revision: item.submission?.revision || 0, values: researchRead(workspace, schema.fields), notes: workspace.querySelector('#research-notes').value, submit, codebookAcknowledged: workspace.querySelector('#research-ack').checked });
-      item.submission = { ...result.submission, values: result.values };
-      if (generation === savedGeneration) localStorage.removeItem(storageKey);
+      const earlier = researchDraftFlights.get(flightKey);
+      if (earlier) { const prior = await earlier.catch(() => null); if (prior) item.serverRevision = prior.submission.revision; }
+      const resultValues = researchRead(workspace, schema.fields);
+      operation = researchRequest('save', { recordId: record.id, schemaId: schema.id, revision: item.serverRevision ?? item.submission?.revision ?? 0, values: resultValues, notes: workspace.querySelector('#research-notes').value, submit: false });
+      researchDraftFlights.set(flightKey, operation);
+      const result = await operation;
+      item.serverRevision = result.submission.revision;
+      const pending = researchPending.some(job => job.recordId === record.id && job.schemaId === schema.id);
+      if (!pending) item.submission = { ...result.submission, values: result.values };
+      if (!pending && generation === savedGeneration) localStorage.removeItem(storageKey);
       else cache(false);
       if (automatic) {
-        saving = false; workspace.querySelectorAll('button').forEach(button => button.disabled = false);
+        saving = false;
         workspace.querySelector('#research-save-status').textContent = generation === savedGeneration ? 'Draft autosaved to the server.' : 'Earlier changes autosaved; preserving your latest edits.';
-        if (generation !== savedGeneration) draftTimer = setTimeout(() => { if (workspace.isConnected) save(false, true); }, 1500);
+        if (!pending && generation !== savedGeneration) draftTimer = setTimeout(() => { if (workspace.isConnected) save(false, true); }, 1500);
         return;
       }
       state.researchRecordId = submit ? '' : record.id;
-      await researchRefresh('annotate'); toast(submit ? 'Answers submitted and locked.' : 'Draft saved.');
-    } catch (error) { workspace.querySelector('#research-save-status').textContent = `${error.message} Your unsent draft remains in this browser. Use Save draft to retry.`; workspace.querySelector('#research-form').disabled = false; workspace.querySelectorAll('button').forEach(button => button.disabled = false); saving = false; }
+      renderResearchAnnotate(root); updateResearchQueueNotice(); toast('Draft saved.');
+    } catch (error) { workspace.querySelector('#research-save-status').textContent = `${error.message} Your unsent draft remains in this browser. Use Save draft to retry.`; workspace.querySelector('#research-form').disabled = false; workspace.querySelectorAll('button').forEach(button => button.disabled = false); workspace.querySelector('#research-previous').disabled = index === 0; saving = false; }
+    finally { if (researchDraftFlights.get(flightKey) === operation) researchDraftFlights.delete(flightKey); }
   }
   workspace.querySelector('#research-save-draft').onclick = () => save(false);
   workspace.querySelector('#research-submit').onclick = () => save(true);
@@ -283,6 +417,7 @@ function renderDashboard(root) {
   renderResearchQuality(section, data);
   const reopening = section.querySelector('#research-reopening');
   if (!permissions.manage) { reopening.remove(); return; }
+  renderResearchDatasetTable(root);
   reopening.innerHTML = '<h3>Controlled reopening</h3><p>Reopening preserves the previous submission and requires a documented reason. Reannotation after adjudication requires a new schema version.</p>';
   const latest = new Map();
   for (const row of data.submissions || []) {
@@ -386,4 +521,75 @@ function renderResearchRoles(parent) {
     try { await researchRequest('roles', { memberId: details.querySelector('[data-role-member]').value, roles: [...details.querySelectorAll('[data-effective-role]:checked')].map(input => input.dataset.effectiveRole), reason: details.querySelector('[data-role-reason]').value }); await researchRefresh('team'); toast('Project permissions updated.'); }
     catch (error) { toast(error.message); event.target.disabled = false; }
   };
+}
+
+function renderResearchDatasetTable(root) {
+  if (!state.data.research?.schemas.length || !(state.isAdmin || state.data.member.permissions?.manage)) return;
+  const section = document.createElement('section'); section.className = 'panel'; section.style.cssText = 'padding:20px;margin:24px 0'; root.appendChild(section);
+  section.innerHTML = `<h2>Dataset answers and system results</h2><p>Browse every record, its original columns, each annotator's locked answers, and field-level agreement/final decisions. Draft answers stay private. Scroll horizontally to see all columns.</p><label class="field-label">Dataset<select class="text-input" data-results-dataset><option value="">All datasets</option>${state.data.project.datasets.map(dataset => `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.name)}</option>`).join('')}</select></label><div data-results-body></div>`;
+  const filter = section.querySelector('[data-results-dataset]'); filter.value = state.researchTableDataset || '';
+  const refresh = document.createElement('button'); refresh.className = 'button secondary'; refresh.textContent = 'Refresh results'; section.querySelector('h2').after(refresh);
+  refresh.onclick = async () => { refresh.disabled = true; try { await researchRefresh(state.isAdmin ? state.adminView : state.page); } catch(error) { toast(error.message); refresh.disabled = false; } };
+  const display = value => value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  function draw() {
+    const records = state.data.project.records.filter(record => !filter.value || record.dataset_id === filter.value);
+    const page = Math.min(state.researchTablePage || 0, Math.max(0, Math.ceil(records.length / 5) - 1)); state.researchTablePage = page;
+    const headers = new Set(['item_id','original_id','dataset','text']);
+    for (const record of records) for (const key of Object.keys(record.source || {})) headers.add(`source.${key}`);
+    ['schema_version','required_annotations','completed_annotations','comparison_status','disagreement_count','adjudication_status','finalization_status','quality_flag','finalized_at'].forEach(key => headers.add(key));
+    const allFields = new Map();
+    for (const record of records) { const schema = researchSchema(record); if (schema) for (const field of schema.fields) {
+      if (!allFields.has(field.key)) allFields.set(field.key, new Set());
+      schema.annotator_ids.forEach(id => allFields.get(field.key).add(id));
+    } }
+    const personName = id => state.data.roster?.find(person => person.id === id)?.name || id;
+    const personColumn = (key, id) => `${key} · ${personName(id)} (${id.slice(0, 6)})`;
+    const allPeople = new Set([...allFields.values()].flatMap(people => [...people]));
+    for (const id of allPeople) for (const property of ['annotation_id','status','revision','notes','started_at','submitted_at']) headers.add(`${personColumn('annotator',id)} · ${property}`);
+    for (const [key, people] of allFields) {
+      for (const id of people) { headers.add(personColumn(key, id)); headers.add(`${personColumn(key, id)} · submitted_at`); }
+      for (const suffix of ['agreement','requires_review','final','resolution_method','adjudicator','adjudicated_at','resolution_reason']) headers.add(`${key}_${suffix}`);
+    }
+    const columns = [...headers];
+    const rows = records.slice(page * 5, page * 5 + 5).map(record => {
+      const schema = researchSchema(record);
+      const item = state.data.research.items.find(row => row.record_id === record.id);
+      const row = { item_id:record.id, original_id:record.external_id || '', dataset:state.data.project.datasets.find(dataset => dataset.id === record.dataset_id)?.name || 'Project records', text:record.text, ...Object.fromEntries(Object.entries(record.source || {}).map(([key,value]) => [`source.${key}`,value])) };
+      if (!schema) return row;
+      const submissions = new Map();
+      for (const submission of state.data.research.submissions || []) if (submission.current !== false && submission.record_id === record.id && submission.schema_id === schema.id && (!submissions.has(submission.member_id) || submissions.get(submission.member_id).revision < submission.revision)) submissions.set(submission.member_id, submission);
+      for (const id of schema.annotator_ids) {
+        const submission = submissions.get(id);
+        for (const property of ['annotation_id','status','revision','notes','started_at','submitted_at']) row[`${personColumn('annotator',id)} · ${property}`] = property === 'annotation_id' ? submission?.id || '' : property === 'status' ? submission?.status || 'awaiting submission' : submission?.[property] ?? '';
+      }
+      Object.assign(row, { schema_version:schema.version, required_annotations:schema.annotator_ids.length, completed_annotations:submissions.size, comparison_status:submissions.size === schema.annotator_ids.length ? 'compared' : 'waiting', disagreement_count:0, adjudication_status:'not needed', finalization_status:item?.finalization_status || 'pending', quality_flag:item?.flagged || false, finalized_at:state.data.research.events?.filter(event => event.type === 'item_finalized' && event.record_id === record.id && event.schema_id === schema.id).at(-1)?.at || '' });
+      for (const field of schema.fields) {
+        const outcome = item?.fields?.find(result => result.field === field.key);
+        const values = schema.annotator_ids.map(id => submissions.get(id)?.values?.[field.key]);
+        for (const id of schema.annotator_ids) { row[personColumn(field.key,id)] = submissions.get(id)?.values?.[field.key]; row[`${personColumn(field.key,id)} · submitted_at`] = submissions.get(id)?.submitted_at || ''; }
+        const complete = submissions.size === schema.annotator_ids.length;
+        const supplied = values.filter(value => value !== undefined);
+        const agrees = complete && supplied.length === values.length && (field.type === 'number' ? Math.max(...supplied)-Math.min(...supplied) <= field.tolerance : values.every(value => researchSameValues(value, values[0])));
+        row[`${field.key}_agreement`] = complete ? (outcome?.status === 'not_applicable' ? 'not applicable' : agrees) : 'waiting';
+        row[`${field.key}_requires_review`] = ['review','escalated'].includes(outcome?.status);
+        row[`${field.key}_final`] = outcome?.final;
+        row[`${field.key}_resolution_method`] = outcome?.decision ? 'ADJUDICATION' : outcome?.status === 'agreed' ? 'UNANIMOUS_AGREEMENT' : outcome?.status || 'waiting';
+        row[`${field.key}_adjudicator`] = outcome?.decision ? personName(outcome.decision.actor_id) : '';
+        row[`${field.key}_adjudicated_at`] = outcome?.decision?.at || '';
+        row[`${field.key}_resolution_reason`] = outcome?.decision?.reason || '';
+        if (complete && supplied.length && !agrees) row.disagreement_count++;
+      }
+      const statuses = item?.fields?.map(field => field.status) || [];
+      if (statuses.includes('escalated')) row.adjudication_status = 'unresolved';
+      else if (statuses.includes('review')) row.adjudication_status = statuses.includes('adjudicated') ? 'partial' : 'pending';
+      else if (statuses.includes('adjudicated')) row.adjudication_status = 'resolved';
+      if (!item?.finalized) row.finalized_at = '';
+      return row;
+    });
+    section.querySelector('[data-results-body]').innerHTML = `<p data-results-page>${records.length ? page*5+1 : 0}–${Math.min(records.length,page*5+5)} of ${records.length} records</p><div class="table-wrap"><table class="research-dataset-table"><thead><tr>${columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${columns.map(column => `<td>${escapeHtml(display(row[column]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="top-actions" style="margin-top:12px"><button class="button secondary" data-results-prev ${page===0?'disabled':''}>Previous 5</button><button class="button secondary" data-results-next ${(page+1)*5>=records.length?'disabled':''}>Next 5</button></div>`;
+    section.querySelector('[data-results-prev]').onclick = () => { state.researchTablePage=page-1; draw(); };
+    section.querySelector('[data-results-next]').onclick = () => { state.researchTablePage=page+1; draw(); };
+  }
+  filter.onchange = () => { state.researchTableDataset=filter.value; state.researchTablePage=0; draw(); };
+  draw();
 }

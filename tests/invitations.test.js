@@ -55,5 +55,6 @@ test('successful invitation emails a code while keeping it out of the API respon
   assert.equal(response.status,201); assert.equal(response.body.sent,true); assert.equal(response.body.code,undefined);
   const mail=requests.find(r=>r.url.startsWith('https://api.resend.com/'));
   assert.match(JSON.parse(mail.body).text,/HUB-/);
+  assert.match(JSON.parse(mail.body).text,/https:\/\/textannotation\.vercel\.app/);
   assert.ok(!requests.some(r=>r.method==='DELETE'));
 });

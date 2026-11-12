@@ -244,6 +244,11 @@
       th, td { padding: 11px 12px; }
       .top-actions .button { min-height: 32px; padding: 0 9px; font-size: 11px; }
     }
+    #research-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:12px; }
+    #research-form > fieldset { min-width:0; margin:0 !important; }
+    #research-form > label, #research-form > textarea, #research-form > div { grid-column:1/-1; }
+    .research-dataset-table th, .research-dataset-table td { min-width:130px; vertical-align:top; white-space:pre-wrap; }
+    .research-dataset-table td { max-width:320px; overflow-wrap:anywhere; }
   </style>
 </head>
 <body>
@@ -372,6 +377,7 @@
         if (record) record.annotations[memberKey(data.member)] = job.label;
       }
       if (data.member.role === 'annotator') queueMicrotask(flushAnnotations);
+      hydrateResearchQueue();
     }
     async function loadState() {
       try {
@@ -450,6 +456,7 @@
       window.prompt(message, code);
     }
     async function adminLogin() {
+      if (researchHasPending()) return toast('Wait for pending research records to save before switching to administrator access.');
       const modal = document.createElement('div');
       modal.className = 'modal-backdrop';
       modal.innerHTML = `<form class="modal-panel" id="admin-login-form"><h2>Administrator sign in</h2><p>Enter the administrator password configured for this deployment.</p><label class="field-label" for="admin-password">Password</label><input class="text-input" id="admin-password" type="password" autocomplete="current-password" required><div class="modal-actions"><button class="button secondary" type="button" id="cancel-admin-login">Cancel</button><button class="button" type="submit">Sign in</button></div></form>`;
@@ -622,8 +629,10 @@
       else if (state.page === 'team') renderTeam(content);
       else renderDashboard(content);
       updateSaveStatus();
+      updateResearchQueueNotice();
     }
     async function logout() {
+      if (researchHasPending()) return toast('Wait for your pending research records to save, or use Retry saving.');
       if (saveQueue.length) return toast('Please save your pending decisions before signing out. Use Retry saving if needed.');
       try { await request('/api/account-logout', {}); } catch {}
       state.code = '';

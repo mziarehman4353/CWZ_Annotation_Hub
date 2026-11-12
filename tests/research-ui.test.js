@@ -67,6 +67,7 @@ test('manager publishes six questions; annotators resume drafts, submit independ
     for (const [key, value] of Object.entries({ ...answers, safety_risk:'AMBIGUOUS' })) b.document.querySelector(`[data-answer="${key}"]`).value = value;
     b.document.querySelector('#research-ack').checked = true; b.document.querySelector('#research-submit').click();
     await until(() => b.document.querySelector('#research-workspace')?.textContent.includes('No unfinished assigned items'));
+    await until(() => a.dom.window.eval('researchPending.length === 0') && b.dom.window.eval('researchPending.length === 0'));
     await manager.dom.window.eval('loadState()');
     manager.document.querySelector('[data-page="adjudicate"]').click();
     assert.equal(manager.document.querySelectorAll('[data-save-decision]').length, 1);

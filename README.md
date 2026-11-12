@@ -24,6 +24,8 @@ Open http://localhost:3000. Without Supabase settings, the app uses the ignored 
 
 For 180 items and six questions, each annotator supplies up to 1,080 answers; two annotators supply up to 2,160. Optional/conditional questions may reduce actual counts.
 
+Save & Next validates all mandatory questions together and advances immediately, with durable background saving and a visible Retry control for failures. Previous and the record selector preserve answers. Codebook acknowledgement is requested once per schema version, including after signing back in. Managers/admins can browse the dataset results table in Overview or Team & data, five records per page, with original columns, named annotator answers, submission metadata and system comparison/adjudication columns. Invitations include https://textannotation.vercel.app.
+
 ## Permissions and version integrity
 
 Owners/system admins can assign several roles to a member in the builder's permissions section. Management, annotation, adjudication, quality review, reporting and exports are checked separately on the server. Researchers receive aggregate/final outputs. An annotating owner is blinded on unfinished assignments, including statistics and exports. An annotator cannot adjudicate their own item. System-admin access remains a separate trusted credential.
