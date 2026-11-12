@@ -587,7 +587,7 @@
           <section class="quick-card"><span class="eyebrow">${isLead ? (disputes ? `${disputes} record${disputes === 1 ? '' : 's'} to resolve` : 'Team workspace') : `${ownDone} of ${total} records labeled`}</span><h2>${isLead ? (disputes ? 'Bring the team to a decision.' : 'Keep the project moving.') : (ownDone < total ? 'Pick up where you left off.' : 'Your queue is complete.')}</h2><p>${isLead ? 'Review differing labels, apply the guidebook, and record a final decision.' : 'Work through records one at a time. Your labels stay independent until review.'}</p><button class="button" data-go="${isLead ? (disputes ? 'adjudicate' : 'team') : 'annotate'}">${isLead ? (disputes ? 'Open adjudication' : 'Manage team & data') : 'Go to annotation'} <span>→</span></button></section>
         </div>
         <h2 class="section-heading">Label distribution</h2>
-        <section class="panel table-wrap"><table><thead><tr><th>Label</th><th>${isLead ? 'Active annotator submissions' : 'Your submissions'}</th><th>Final decisions</th></tr></thead><tbody>${project.labels.map(label => `<tr><td>${escapeHtml(label)}</td><td>${project.records.reduce((sum, record) => sum + Object.values(record.annotations).filter(value => value === label).length, 0)}</td><td>${isLead ? project.records.filter(record => record.adjudication === label || (recordStatus(record) === 'Agreement' && Object.values(record.annotations)[0] === label)).length : 'Private until review'}</td></tr>`).join('')}</tbody></table></section>
+        <section class="panel table-wrap"><table><thead><tr><th>Label</th><th>${isLead ? 'Active annotator submissions' : 'Your submissions'}</th><th>Final decisions</th></tr></thead><tbody>${[...new Set([...project.labels, ...(project.datasets || []).flatMap(dataset => dataset.labels)])].map(label => `<tr><td>${escapeHtml(label)}</td><td>${project.records.reduce((sum, record) => sum + Object.values(record.annotations).filter(value => value === label).length, 0)}</td><td>${isLead ? project.records.filter(record => record.adjudication === label || (recordStatus(record) === 'Agreement' && Object.values(record.annotations)[0] === label)).length : 'Private until review'}</td></tr>`).join('')}</tbody></table></section>
         ${isLead ? `<p class="date-note" style="margin:16px 0">Fleiss' kappa: ${fleissKappa(project.records, annotators)}. Based on fully reviewed records and active annotators; exact agreement is shown above.</p>` : ''}
         <h2 class="section-heading">Recent records</h2>
         <section class="panel table-wrap"><table><thead><tr><th>Record</th><th>Status</th>${isLead ? '<th>Labels</th>' : '<th>Your work</th>'}</tr></thead><tbody>${project.records.slice(0, 5).map((record, index) => {
@@ -598,13 +598,19 @@
         }).join('') || '<tr><td colspan="3">No records yet. Import a batch to get started.</td></tr>'}</tbody></table></section>`;
       root.querySelector('[data-go]').addEventListener('click', (event) => { if (state.isAdmin) state.adminView = event.currentTarget.dataset.go; else state.page = event.currentTarget.dataset.go; render(); });
     }
+    function labelsFor(record) {
+      const project = state.data.project;
+      return project.datasets?.find(dataset => dataset.id === record?.dataset_id)?.labels || project.labels;
+    }
     function renderAnnotate(root) {
       const project = state.data.project;
-      const record = project.records.find((entry) => !entry.annotations[memberKey(state.data.member)]);
+      const record = project.records.find(entry => entry.id === state.reviseRecordId) || project.records.find((entry) => !entry.annotations[memberKey(state.data.member)]);
+      state.selectedLabel = record?.annotations[memberKey(state.data.member)] || '';
       const done = project.records.filter((entry) => entry.annotations[memberKey(state.data.member)]).length;
       const guide = project.guidebook.split('\n').filter(Boolean).slice(0, 3).join('\n\n');
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Independent review</div><h1>Annotate records</h1><p>Choose the label that best follows this project's guidebook.</p></div><div style="display:grid;justify-items:end;gap:8px"><span class="date-note">${done} / ${project.records.length} completed</span>${state.data.member.role === 'annotator' ? '<div class="top-actions"><button class="button secondary" id="download-offline">Download CSV</button><input id="offline-file" class="file-input" type="file" accept=".csv,text/csv"><button class="button secondary" id="upload-offline">Upload labels</button></div>' : ''}</div></div>
-        ${record ? `<div class="task-layout"><section class="panel task-card"><div class="task-progress"><span>Record ${done + 1} <span style="color:#bdc5be">/</span> ${project.records.length}</span><span>${project.records.length ? Math.round(done / project.records.length * 100) : 0}% complete</span></div><div class="task-copy"><span class="task-number">Statement to review</span><p class="task-text">${escapeHtml(record.text)}</p><div class="label-list">${project.labels.map((label, index) => `<button type="button" class="label-option" data-label="${escapeHtml(label)}"><span class="radio-mark">✓</span><span>${escapeHtml(label)}</span><span class="key">${index + 1}</span></button>`).join('')}</div></div><div class="task-footer"><button class="button" id="submit-label" disabled>Submit label <span>→</span></button></div></section><aside class="panel guide-note"><h3>Quick guide</h3><pre>${escapeHtml(guide || 'No project guidebook has been added yet.')}</pre><button class="text-button" id="open-guide">Read full guidebook →</button></aside></div>`
+        <div class="panel" style="padding:16px;margin-bottom:16px"><label class="field-label" for="revise-record">Jump to a record or revise a decision</label><select class="text-input" id="revise-record"><option value="">Next unlabelled record</option>${project.records.map((r, i) => `<option value="${escapeHtml(r.id)}" ${r.id === state.reviseRecordId ? 'selected' : ''}>#${i + 1} ? ${escapeHtml(r.annotations[memberKey(state.data.member)] || 'Not labelled')} ? ${escapeHtml(r.text.slice(0, 65))}</option>`).join('')}</select></div>
+        ${record ? `<div class="task-layout"><section class="panel task-card"><div class="task-progress"><span>Record ${project.records.indexOf(record) + 1} <span style="color:#bdc5be">/</span> ${project.records.length}</span><span>${project.records.length ? Math.round(done / project.records.length * 100) : 0}% complete</span></div><div class="task-copy"><span class="task-number">Statement to review</span>${record.dataset_id ? `<p class="date-note">Dataset: ${escapeHtml(project.datasets?.find(dataset => dataset.id === record.dataset_id)?.name || 'Dataset')}</p>` : ''}<p class="task-text">${escapeHtml(record.text)}</p><div class="label-list">${labelsFor(record).map((label, index) => `<button type="button" class="label-option" data-label="${escapeHtml(label)}"><span class="radio-mark">✓</span><span>${escapeHtml(label)}</span><span class="key">${index + 1}</span></button>`).join('')}</div></div><div class="task-footer"><button class="button" id="submit-label" disabled>Submit label <span>→</span></button></div></section><aside class="panel guide-note"><h3>Quick guide</h3><pre>${escapeHtml(guide || 'No project guidebook has been added yet.')}</pre><button class="text-button" id="open-guide">Read full guidebook →</button></aside></div>`
         : `<section class="panel empty-state"><div class="empty-symbol">✓</div><h2>You're all caught up</h2><p>You've labeled all ${project.records.length} records assigned to this project. New records will appear here when the project lead adds them.</p></section>`}`;
       const offlineDownload = root.querySelector('#download-offline');
       if (offlineDownload) offlineDownload.addEventListener('click', async () => {
@@ -634,15 +640,26 @@
         if (!state.selectedLabel || state.busy) return;
         state.busy = true;
         submit.disabled = true;
+        const label = state.selectedLabel;
         try {
-          await request('/api/annotate', { recordId: record.id, label: state.selectedLabel });
-          await loadState();
-          state.page = 'annotate';
+          await request('/api/annotate', { recordId: record.id, label });
+          record.annotations[memberKey(state.data.member)] = label;
+          state.reviseRecordId = '';
+          state.selectedLabel = '';
           render();
-          toast('Label saved. Next record is ready.');
+          toast('Label saved.');
         } catch (error) { toast(error.message); submit.disabled = false; }
         finally { state.busy = false; }
       });
+      root.querySelector('#revise-record').addEventListener('change', event => {
+        state.reviseRecordId = event.target.value;
+        render();
+      });
+      if (state.selectedLabel && submit) {
+        submit.disabled = false;
+        root.querySelectorAll('[data-label]').forEach(button => button.classList.toggle('selected', button.dataset.label === state.selectedLabel));
+      }
+
       const openGuide = root.querySelector('#open-guide');
       if (openGuide) openGuide.addEventListener('click', () => { state.page = 'guidebook'; render(); });
     }
@@ -652,7 +669,7 @@
       const disagreements = project.records.filter((record) => labelCount(record) >= annotators.length && annotators.length > 0 && new Set(Object.values(record.annotations)).size > 1 && !record.adjudication);
       const waiting = project.records.filter((record) => annotators.length < 2 || labelCount(record) < annotators.length);
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project lead</div><h1>Adjudication</h1><p>Resolve records where annotators reached different conclusions.</p></div><span class="status ${disagreements.length ? 'waiting' : 'done'}">${disagreements.length} open</span></div>
-        ${disagreements.length ? `<div class="record-list">${disagreements.map((record, index) => `<section class="panel dispute-card"><div class="task-number" style="margin-bottom:9px">Disagreement ${index + 1}</div><p class="dispute-text">${escapeHtml(record.text)}</p><div class="decision-row">${annotators.map((person) => `<span class="decision">${escapeHtml(person.name)} <b>${escapeHtml(record.annotations[memberKey(person)] || 'No label')}</b></span>`).join('')}</div><div class="resolve-row"><select aria-label="Final decision" data-choice="${record.id}"><option value="">Choose final label…</option>${project.labels.map((label) => `<option value="${escapeHtml(label)}">${escapeHtml(label)}</option>`).join('')}</select><button class="button" data-resolve="${record.id}">Resolve</button></div></section>`).join('')}</div>`
+        ${disagreements.length ? `<div class="record-list">${disagreements.map((record, index) => `<section class="panel dispute-card"><div class="task-number" style="margin-bottom:9px">Disagreement ${index + 1}</div><p class="dispute-text">${escapeHtml(record.text)}</p><div class="decision-row">${annotators.map((person) => `<span class="decision">${escapeHtml(person.name)} <b>${escapeHtml(record.annotations[memberKey(person)] || 'No label')}</b></span>`).join('')}</div><div class="resolve-row"><select aria-label="Final decision" data-choice="${record.id}"><option value="">Choose final label…</option>${labelsFor(record).map((label) => `<option value="${escapeHtml(label)}">${escapeHtml(label)}</option>`).join('')}</select><button class="button" data-resolve="${record.id}">Resolve</button></div></section>`).join('')}</div>`
         : `<section class="panel empty-state"><div class="empty-symbol">✓</div><h2>No disagreements to resolve</h2><p>When all annotators have labeled a record and their choices differ, it will appear here.</p></section>`}
         ${waiting.length ? `<p style="margin:15px 0;color:var(--muted);font-size:12px">${waiting.length} ${waiting.length === 1 ? 'record is' : 'records are'} still waiting for independent labels.</p>` : ''}`;
       root.querySelectorAll('[data-resolve]').forEach((button) => button.addEventListener('click', async () => {
@@ -673,7 +690,7 @@
       const canEdit = state.data.member.role !== 'annotator';
       const download = project.guidebookFilename ? `<button class="button secondary" id="download-guidebook">Download ${escapeHtml(project.guidebookFilename)}</button>` : '';
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project reference</div><h1>Guidebook</h1><p>Shared rules and label definitions for ${escapeHtml(project.name)}.</p></div>${download || (canEdit ? '<span class="status done">Project editable</span>' : '<span class="status">Read only</span>')}</div>
-        <div class="guide-layout"><section class="panel guide-editor">${canEdit ? `<label class="field-label" for="project-name">Project name</label><input class="text-input" id="project-name" value="${escapeHtml(project.name)}"><label class="field-label" for="guide-text">Annotation and adjudication rules</label><textarea id="guide-text" placeholder="Describe the task, define labels, add examples, and explain how to handle uncertainty.">${escapeHtml(project.guidebook)}</textarea><label class="field-label">Project labels</label><div class="label-editor"><input class="text-input" id="new-label" placeholder="Add a label"><button class="button secondary" id="add-label">Add label</button></div><div class="label-chips" id="label-chips">${project.labels.map((label, index) => `<button class="label-chip" type="button" data-remove-label="${index}" title="Remove label">${escapeHtml(label)} ×</button>`).join('')}</div><div class="import-actions" style="margin:16px 0"><input class="file-input" id="guidebook-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><button class="button secondary" id="upload-guidebook">Upload PDF or Word file</button>${project.guidebookFilename ? `<span style="color:#718078;font-size:12px">Current: ${escapeHtml(project.guidebookFilename)}</span>` : ''}</div><button class="button" id="save-guide">Save guidebook</button>` : `<h2 style="margin:0 0 16px;font:700 16px Manrope,sans-serif">${escapeHtml(project.name)}</h2><pre style="margin:0;color:#536157;font:400 13px/1.8 'DM Sans',sans-serif;white-space:pre-wrap">${escapeHtml(project.guidebook || 'No guidebook has been added yet.')}</pre><div class="label-chips" style="margin-top:22px">${project.labels.map((label) => `<span class="label-chip">${escapeHtml(label)}</span>`).join('')}</div>`}</section>
+        <div class="guide-layout"><section class="panel guide-editor">${canEdit ? `<label class="field-label" for="project-name">Project name</label><input class="text-input" id="project-name" value="${escapeHtml(project.name)}"><label class="field-label" for="guide-text">Annotation and adjudication rules</label><textarea id="guide-text" placeholder="Describe the task, define labels, add examples, and explain how to handle uncertainty.">${escapeHtml(project.guidebook)}</textarea><label class="field-label">Project labels</label><div class="label-editor"><input class="text-input" id="new-label" placeholder="Add a label"><button class="button secondary" id="add-label">Add label</button></div><div style="margin:10px 0">Suggested: ${['Positive', 'Neutral', 'Negative'].map(label => `<button type="button" class="button quiet" data-suggest-label="${label}">${label}</button>`).join('')}</div><div class="label-chips" id="label-chips">${project.labels.map((label, index) => `<button class="label-chip" type="button" data-remove-label="${index}" title="Remove label">${escapeHtml(label)} ×</button>`).join('')}</div><div class="import-actions" style="margin:16px 0"><input class="file-input" id="guidebook-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><button class="button secondary" id="upload-guidebook">Upload PDF or Word file</button>${project.guidebookFilename ? `<span style="color:#718078;font-size:12px">Current: ${escapeHtml(project.guidebookFilename)}</span>` : ''}</div><button class="button" id="save-guide">Save guidebook</button>` : `<h2 style="margin:0 0 16px;font:700 16px Manrope,sans-serif">${escapeHtml(project.name)}</h2><pre style="margin:0;color:#536157;font:400 13px/1.8 'DM Sans',sans-serif;white-space:pre-wrap">${escapeHtml(project.guidebook || 'No guidebook has been added yet.')}</pre><div class="label-chips" style="margin-top:22px">${project.labels.map((label) => `<span class="label-chip">${escapeHtml(label)}</span>`).join('')}</div>`}</section>
         <aside class="panel guide-meta"><h3>What belongs here</h3><p>Keep this project’s decision rules in one place so the team applies them consistently.</p><ol><li>What to annotate</li><li>Definitions for every label</li><li>How to handle edge cases</li><li>Examples that clarify decisions</li><li>How adjudication should work</li></ol></aside></div>`;
       root.querySelector('#download-guidebook')?.addEventListener('click', async () => {
         try { await downloadAuthenticated(`/api/guidebook-download?projectId=${encodeURIComponent(project.id)}`, project.guidebookFilename); }
@@ -691,6 +708,7 @@
         }));
       };
       renderChips();
+      root.querySelectorAll('[data-suggest-label]').forEach(button => button.onclick = () => { if (!labels.includes(button.dataset.suggestLabel)) labels.push(button.dataset.suggestLabel); renderChips(); });
       root.querySelector('#add-label').addEventListener('click', () => {
         const input = root.querySelector('#new-label');
         const value = input.value.trim();
@@ -737,7 +755,58 @@
           const roleControl = state.isAdmin && person.role !== 'lead' && active ? `<select class="text-input" style="min-width:120px;padding:7px" data-role-change="${escapeHtml(memberKey(person))}"><option value="annotator" ${person.role === 'annotator' ? 'selected' : ''}>Annotator</option><option value="manager" ${person.role === 'manager' ? 'selected' : ''}>Manager</option></select>` : (person.role === 'manager' ? 'Project manager' : person.role === 'lead' ? 'Project owner' : 'Annotator');
           return `<tr><td>${escapeHtml(person.name)}${person.email ? `<small style="display:block;color:#78827c;margin-top:3px">${escapeHtml(person.email)}</small>` : ''}</td><td>${roleControl}</td><td>${access}</td><td>${person.role === 'annotator' ? `${done} / ${state.data.project.records.length}` : 'Manage project'}</td><td>${revoke}</td></tr>`;
         }).join('')}</tbody></table></div></section>
-        <section class="panel import-panel"><h2>Upload dataset</h2><p>Choose the column containing the annotation text. Keep a stable ID column when the dataset has one; it will be included in downloads.</p><div class="import-actions"><input class="file-input" id="csv-file" type="file" accept=".csv,text/csv"><button class="button secondary" id="import-file">Import selected column</button></div><div id="csv-column-map" class="hidden" style="margin-top:14px"><div class="label-editor"><label style="flex:1"><span class="field-label">Text to annotate</span><select class="text-input" id="text-column"></select></label><label style="flex:1"><span class="field-label">Record ID (optional)</span><select class="text-input" id="id-column"></select></label></div><pre id="csv-sample" style="margin:12px 0 0;padding:12px;background:#f5f7f3;color:#526158;font:12px/1.6 'DM Sans',sans-serif;white-space:pre-wrap"></pre></div><label class="field-label" for="paste-records">Or paste records</label><textarea id="paste-records" style="min-height:120px" placeholder="One record per line"></textarea><div class="import-actions" style="justify-content:space-between;margin-top:12px"><span style="color:#89958d;font-size:11px">${state.data.project.records.length.toLocaleString()} records in this project</span><button class="button" id="import-paste">Add records</button></div></section>`;
+        <section class="panel import-panel"><h2>Upload dataset</h2><label class="field-label" for="dataset-name">Dataset name</label><input class="text-input" id="dataset-name" placeholder="e.g. Customer reviews"><label class="field-label" for="dataset-labels">Labels for this dataset (comma separated)</label><input class="text-input" id="dataset-labels" value="${escapeHtml(state.data.project.labels.join(', '))}" maxlength="1000"><div class="top-actions" style="margin:10px 0"><button type="button" class="button secondary" id="sentiment-labels">Positive, Neutral, Negative</button></div><p>These choices apply to every record in this upload. Each dataset can have different labels.</p><p>Choose the column containing the annotation text. Keep a stable ID column when the dataset has one; it will be included in downloads.</p><div class="import-actions"><input class="file-input" id="csv-file" type="file" accept=".csv,text/csv"><button class="button secondary" id="import-file">Import selected column</button></div><div id="csv-column-map" class="hidden" style="margin-top:14px"><div class="label-editor"><label style="flex:1"><span class="field-label">Text to annotate</span><select class="text-input" id="text-column"></select></label><label style="flex:1"><span class="field-label">Record ID (optional)</span><select class="text-input" id="id-column"></select></label></div><pre id="csv-sample" style="margin:12px 0 0;padding:12px;background:#f5f7f3;color:#526158;font:12px/1.6 'DM Sans',sans-serif;white-space:pre-wrap"></pre></div><label class="field-label" for="paste-records">Or paste records</label><textarea id="paste-records" style="min-height:120px" placeholder="One record per line"></textarea><div class="import-actions" style="justify-content:space-between;margin-top:12px"><span style="color:#89958d;font-size:11px">${state.data.project.records.length.toLocaleString()} records in this project</span><button class="button" id="import-paste">Add records</button></div></section>`;
+      root.querySelector('#sentiment-labels').onclick = () => { root.querySelector('#dataset-labels').value = 'Positive, Neutral, Negative'; };
+      const datasetInput = () => ({ datasetName: root.querySelector('#dataset-name').value.trim() || root.querySelector('#csv-file').files[0]?.name || 'Pasted dataset', labels: root.querySelector('#dataset-labels').value.split(',').map(label => label.trim()).filter(Boolean) });
+      const datasetsPanel = document.createElement('section');
+      datasetsPanel.className = 'panel import-panel';
+      datasetsPanel.innerHTML = `<h2>Uploaded datasets</h2><p>Manage the label choices for each dataset. Labels already used in decisions must be kept.</p>${(state.data.project.datasets || []).map(dataset => `<div style="padding:12px 0;border-bottom:1px solid #e4e9e3"><strong>${escapeHtml(dataset.name)}</strong><p>${escapeHtml(dataset.labels.join(', '))} ? ${state.data.project.records.filter(record => record.dataset_id === dataset.id).length} records</p><button class="button secondary" data-edit-dataset="${escapeHtml(dataset.id)}">Edit name / labels</button> <button class="button quiet" data-delete-dataset="${escapeHtml(dataset.id)}">Delete dataset</button></div>`).join('') || '<p>No named datasets yet. Existing records use the project labels in Guidebook.</p>'}`;
+      root.appendChild(datasetsPanel);
+      const operations = document.createElement('section');
+      operations.className = 'panel import-panel';
+      operations.innerHTML = `<h2>Manage dataset</h2><p>Edit individual records, remove records, or clear this dataset. Removing data also removes its annotations.</p><label class="field-label" for="manage-record">Record</label><select id="manage-record" class="text-input">${state.data.project.records.map((r, i) => `<option value="${escapeHtml(r.id)}">#${i + 1} ? ${escapeHtml(r.text.slice(0, 80))}</option>`).join('')}</select><textarea id="record-text" style="min-height:100px;margin-top:12px"></textarea><div class="top-actions" style="margin-top:12px"><button class="button" id="edit-record">Save record</button><button class="button secondary" id="delete-record">Delete record</button><button class="button secondary" id="clear-dataset">Clear dataset</button>${state.isAdmin ? '<button class="button secondary" id="delete-project">Delete project</button>' : ''}</div><p id="operation-error" role="alert"></p>`;
+      root.appendChild(operations);
+      const selectedRecord = () => state.data.project.records.find(r => r.id === operations.querySelector('#manage-record').value);
+      const fillRecord = () => { operations.querySelector('#record-text').value = selectedRecord()?.text || ''; };
+      fillRecord();
+      operations.querySelector('#manage-record').onchange = fillRecord;
+      const refresh = async () => { if (state.isAdmin) { await refreshAdmin(); await openAdminProject(state.adminProjectId); } else { await loadState(); } };
+      async function mutate(action, body, message) {
+        try { await request('/api/' + action, { projectId: state.data.project.id, ...body }); await refresh(); toast(message); }
+        catch (error) { toast(error.message); operations.querySelector('#operation-error').textContent = error.message; }
+      }
+      datasetsPanel.querySelectorAll('[data-edit-dataset]').forEach(button => button.onclick = () => {
+        const dataset = state.data.project.datasets.find(item => item.id === button.dataset.editDataset);
+        const name = prompt('Dataset name:', dataset.name); if (name === null) return;
+        const labels = prompt('Labels, separated by commas:', dataset.labels.join(', ')); if (labels === null) return;
+        mutate('dataset-update', { datasetId: dataset.id, datasetName: name, labels: labels.split(',').map(label => label.trim()).filter(Boolean) }, 'Dataset updated.');
+      });
+      datasetsPanel.querySelectorAll('[data-delete-dataset]').forEach(button => button.onclick = () => {
+        if (confirm('Permanently delete this dataset and all its records and annotations?')) mutate('dataset-delete', { datasetId: button.dataset.deleteDataset }, 'Dataset deleted.');
+      });
+      operations.querySelector('#edit-record').onclick = () => {
+        if (!selectedRecord()) return;
+        mutate('record-update', { recordId: selectedRecord().id, text: operations.querySelector('#record-text').value }, 'Record updated.');
+      };
+      operations.querySelector('#delete-record').onclick = () => { if (selectedRecord() && confirm('Delete this record and all its annotations?')) mutate('record-delete', { recordId: selectedRecord().id }, 'Record deleted.'); };
+      operations.querySelector('#clear-dataset').onclick = () => { if (confirm('Permanently delete every record and annotation in this project?')) mutate('dataset-clear', {}, 'Dataset cleared.'); };
+      operations.querySelector('#delete-project')?.addEventListener('click', async () => {
+        if (!confirm('Permanently delete this project, its members, dataset and annotations?')) return;
+        try { await request('/api/project-delete', { projectId: state.data.project.id }); await adminHome(); toast('Project deleted.'); } catch (error) { toast(error.message); }
+      });
+      if (state.isAdmin) root.querySelectorAll('tbody tr').forEach((row, index) => {
+        const person = roster[index];
+        if (!person) return;
+        const edit = document.createElement('button'); edit.className = 'button quiet'; edit.textContent = 'Edit / restore';
+        edit.onclick = () => {
+          const name = prompt('Member name:', person.name); if (name === null) return;
+          const email = prompt('Member email:', person.email || ''); if (email === null) return;
+          mutate('member-update', { memberId: person.id, name, email, active: true }, 'Member updated.');
+        };
+        const remove = document.createElement('button'); remove.className = 'button quiet'; remove.textContent = 'Delete';
+        remove.onclick = () => { if (confirm('Permanently delete this member and their annotations?')) mutate('member-delete', { memberId: person.id }, 'Member deleted.'); };
+        row.lastElementChild.append(edit, remove);
+      });
       root.querySelector('#export-data').addEventListener('click', async () => {
         const url = state.isAdmin ? `/api/admin-export?projectId=${encodeURIComponent(state.data.project.id)}` : '/api/export';
         try { await downloadAuthenticated(url, `${state.data.project.name.replace(/[^a-z0-9-_]+/gi, '-')}-annotations.csv`); }
@@ -809,7 +878,7 @@
         const cleaned = records.map((text) => String(text).trim()).filter(Boolean);
         if (!cleaned.length) return toast('No non-empty records found.');
         try {
-          const result = await request(state.isAdmin ? '/api/import-rows' : '/api/records', { projectId: state.data.project.id, records: cleaned });
+          const result = await request('/api/import-rows', { projectId: state.data.project.id, records: cleaned, ...datasetInput() });
           if (state.isAdmin) { await refreshAdmin(); await openAdminProject(state.adminProjectId); }
           else { await loadState(); state.page = 'team'; render(); }
           toast(`${result.added.toLocaleString()} records added to the project.`);
@@ -822,6 +891,7 @@
         if (file.size > 2 * 1024 * 1024) return toast('CSV files must be 2 MB or smaller.');
         try {
           csvText = await file.text();
+          if (!root.querySelector('#dataset-name').value.trim()) root.querySelector('#dataset-name').value = file.name.replace(/\.csv$/i, '');
           const preview = await request('/api/import-preview', { projectId: state.data.project.id, csvText });
           csvPreview = preview.sample;
           textColumn.innerHTML = preview.headers.map((header) => `<option value="${escapeHtml(header)}">${escapeHtml(header)}</option>`).join('');
@@ -841,7 +911,7 @@
         if (!textColumn.value) return toast('Choose the column containing annotation text.');
         if (idColumn.value && idColumn.value === textColumn.value) return toast('Choose different columns for text and record ID.');
         try {
-          const result = await request('/api/import-csv', { projectId: state.data.project.id, csvText, textColumn: textColumn.value, idColumn: idColumn.value });
+          const result = await request('/api/import-csv', { projectId: state.data.project.id, csvText, textColumn: textColumn.value, idColumn: idColumn.value, ...datasetInput() });
           if (state.isAdmin) { await refreshAdmin(); await openAdminProject(state.adminProjectId); }
           else { await loadState(); state.page = 'team'; render(); }
           toast(`${result.added.toLocaleString()} records imported.`);
@@ -851,8 +921,8 @@
     document.addEventListener('keydown', (event) => {
       if (state.page !== 'annotate' || !state.data || event.target.matches('input, textarea, select')) return;
       const index = Number(event.key) - 1;
-      if (index >= 0 && index < state.data.project.labels.length) {
-        const option = document.querySelector(`[data-label="${CSS.escape(state.data.project.labels[index])}"]`);
+      if (index >= 0) {
+        const option = document.querySelectorAll('[data-label]')[index];
         if (option) option.click();
       }
     });

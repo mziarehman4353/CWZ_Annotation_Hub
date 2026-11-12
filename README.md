@@ -65,3 +65,21 @@ The app also supports Gmail SMTP on Vercel. Set these Production environment var
 - `GMAIL_APP_PASSWORD`: a Google App Password for that account (not its regular password).
 
 Enable Google 2-Step Verification, then create the app password at https://myaccount.google.com/apppasswords. Save it only in Vercel or your local ignored `.env`; never commit or share it. Some accounts do not offer app passwords. Gmail sending limits and connection restrictions still apply. The Gmail sender is always `GMAIL_USER`; existing Resend settings are ignored while Gmail is selected. Set `EMAIL_PROVIDER=resend` to switch back. Invitations and administrator notifications use the selected provider. Code deployment alone does not activate Gmail: the environment variables must be saved and redeployed.
+
+
+## Dataset management and revisions
+
+For an existing installation, run `supabase/migrations/20261112_dataset_labels.sql` in the Supabase SQL Editor before deploying this version. For a new installation, run `supabase/schema.sql`. The migration adds datasets and clears old adjudication when annotations change. Local storage upgrades automatically.
+
+Administrators can edit/restore/delete members, edit/delete records, clear datasets, and delete projects from Team & data. Project managers can edit/delete records and clear their own dataset. Destructive controls ask for confirmation. Team & data includes a dataset name and label choices before CSV or pasted imports, with a Positive, Neutral, Negative preset. Each upload has its own labels; annotators and adjudicators see those choices for its records. Admins and managers can rename datasets, edit their labels, and delete an individual dataset. Used labels cannot be removed. Existing records keep the project labels from Guidebook.
+
+Annotators can use the record selector to revisit any item and change its decision. Saving advances using records already loaded in memory, without a full project reload or email delivery on the save path. A failed save keeps the current decision available to retry.
+
+
+To apply the update manually:
+
+1. Open your existing project at https://supabase.com/dashboard.
+2. Select **SQL Editor**, then **New query**.
+3. Paste the complete contents of `supabase/migrations/20261112_dataset_labels.sql` and click **Run**.
+4. After it succeeds, deploy this repository to Vercel. The schema update alone does not deploy the application code.
+5. Open **Team & data**, name your dataset, choose its labels, then import the CSV or pasted records.
