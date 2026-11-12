@@ -32,6 +32,10 @@ New annotators are assigned to existing published datasets during onboarding. Ex
 
 ## Permissions and version integrity
 
+Project creation asks for the planned annotator count and an independent adjudicator. Enter names/emails to send invitations immediately, or invite them later. New projects must have the planned number of annotators and a separate adjudicator before a dataset form can be published. Email delivery problems are shown without losing the created project. Existing projects retain their current configuration.
+
+Email/password authentication remains available when a user's project is deleted. Deleted projects are excluded from their project picker; if no accessible project remains, they see a signed-in notice asking the administrator for a project assignment. That restricted account view exposes no research data or project management controls.
+
 Owners/system admins can assign several roles to a member in the builder's permissions section. Management, annotation, adjudication, quality review, reporting and exports are checked separately on the server. Researchers receive aggregate/final outputs. An annotating owner is blinded on unfinished assignments, including statistics and exports. An annotator cannot adjudicate their own item. System-admin access remains a separate trusted credential.
 
 Changed questions create a new schema version and explicitly require reannotation. Published research source records are immutable. Legacy labeled datasets cannot have new questions silently applied to their existing labels; import a separate dataset/project for the versioned workflow. Keep legacy and versioned datasets in separate projects when freezing research.

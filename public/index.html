@@ -400,7 +400,7 @@
     }
     async function loadState() {
       try {
-        setData(await request('/api/state'));
+        const data=await request('/api/state');if(data.accountStatus)return renderAccountNotice(data);setData(data);
         render();
       } catch (error) {
         sessionStorage.removeItem('annotation-code');
@@ -461,7 +461,7 @@
       const labels = document.getElementById('setup-labels').value.split(',').map((label) => label.trim()).filter(Boolean);
       const guidebook = document.getElementById('setup-guide').value;
       try {
-        const result = await request('/api/bootstrap', { setupKey, name, labels, guidebook });
+        const result = await request('/api/bootstrap', { setupKey, name, labels, guidebook, team:readProjectTeam(document.getElementById('create-first-project').parentElement) });
         state.code = result.code;
         state.config.setupAvailable = false;
         sessionStorage.setItem('annotation-code', state.code);
@@ -469,6 +469,7 @@
         state.page = 'team';
         render();
         revealCode('Save your new project lead access code. It will only be shown once.', result.code);
+        showProjectWarnings(result);
       } catch (error) { renderLogin(error.message); }
     }
     function revealCode(message, code) {
@@ -549,16 +550,19 @@
       const members = projects.reduce((total, project) => total + project.memberCount, 0);
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Global administration</div><h1>Research projects</h1><p>Select a project to upload datasets, invite members, and manage its guidebook.</p><p>Updates for ${escapeHtml(state.adminData?.adminEmail || '')}${state.adminData?.emailConfigured ? '' : ' · email delivery needs configuration'}</p></div></div><section class="stats"><article class="stat"><div class="stat-top">Projects <span class="stat-icon">▤</span></div><strong>${projects.length}</strong></article><article class="stat"><div class="stat-top">Members <span class="stat-icon">♧</span></div><strong>${members}</strong></article><article class="stat"><div class="stat-top">Records <span class="stat-icon">▤</span></div><strong>${records.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Email delivery <span class="stat-icon">✉</span></div><strong style="font-size:15px">${state.adminData?.emailConfigured ? (state.adminData?.emailTestingMode ? 'Testing only' : 'Configured') : 'Not configured'}</strong></article></section><h2 class="section-heading">Create project</h2><form class="panel guide-editor" id="admin-create-project-form"><label class="field-label" for="admin-project-name">Project name</label><input class="text-input" id="admin-project-name" required><label class="field-label" for="admin-project-labels">Labels, separated by commas</label><input class="text-input" id="admin-project-labels" value="Supported, Unsupported, Unclear" required><label class="field-label" for="admin-project-guide">Project guidebook</label><textarea id="admin-project-guide" placeholder="Describe annotation rules, label definitions, edge cases, and adjudication guidance."></textarea><button class="button" type="submit" style="margin-top:14px">Create project</button></form><h2 class="section-heading">Projects</h2><section class="panel table-wrap"><table><thead><tr><th>Project</th><th>Records</th><th>Members</th><th>Created</th><th>Project actions</th></tr></thead><tbody>${projects.map((project) => `<tr><td>${escapeHtml(project.name)}</td><td>${project.recordCount.toLocaleString()}</td><td>${project.memberCount}</td><td>${new Date(project.created_at).toLocaleDateString()}</td><td><div class="project-actions"><button type="button" class="button" data-admin-project="${escapeHtml(project.id)}" data-project-view="dashboard">Open project</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="team">Upload dataset / Members</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="guidebook">Guidebook</button></div></td></tr>`).join('') || '<tr><td colspan="5">No projects yet.</td></tr>'}</tbody></table></section>`;
       renderAdminProjectDeleteControls(root);
+      mountProjectTeamSetup(root.querySelector('#admin-create-project-form'));
       root.querySelector('#admin-create-project-form').addEventListener('submit', async (event) => {
         event.preventDefault();
+        const submit=event.currentTarget.querySelector('[type="submit"]');if(submit.disabled)return;submit.disabled=true;submit.textContent='Creating project…';
         const name = root.querySelector('#admin-project-name').value.trim();
         const labels = root.querySelector('#admin-project-labels').value.split(',').map((label) => label.trim()).filter(Boolean);
         try {
-          const created = await request('/api/admin-create-project', { name, labels, guidebook: root.querySelector('#admin-project-guide').value });
+          const created = await request('/api/admin-create-project', { name, labels, guidebook: root.querySelector('#admin-project-guide').value,team:readProjectTeam(event.currentTarget) });
           await refreshAdmin();
           await openAdminProject(created.projectId);
+          showProjectWarnings(created);
           toast('Project created. Add managers or annotators from Team & data.');
-        } catch (error) { toast(error.message); }
+        } catch (error) { toast(error.message); } finally { if(submit.isConnected){submit.disabled=false;submit.textContent='Create project';} }
       });
       root.querySelectorAll('[data-admin-project]').forEach((button) => button.addEventListener('click', () => openAdminProject(button.dataset.adminProject, button.dataset.projectView)));
     }
@@ -630,10 +634,10 @@
             <div class="brand"><span class="brand-mark">A</span><span>Annotation Hub</span></div>
             <div class="side-label">Workspace</div><nav class="nav">${navMarkup()}</nav>
             <div class="side-project"><small>Active project</small><strong>${escapeHtml(state.data.project.name)}</strong></div>
-            <div class="side-bottom"><div class="profile"><div class="avatar">${escapeHtml(state.data.member.name.slice(0, 1).toUpperCase())}</div><div class="profile-info"><strong>${escapeHtml(state.data.member.name)}</strong><span>${state.data.member.role === 'lead' ? 'Project lead' : 'Annotator'}</span></div></div><button class="button quiet" id="logout" style="width:100%;justify-content:flex-start">↪ &nbsp; Sign out</button></div>
+            <div class="side-bottom"><div class="profile"><div class="avatar">${escapeHtml(state.data.member.name.slice(0, 1).toUpperCase())}</div><div class="profile-info"><strong>${escapeHtml(state.data.member.name)}</strong><span>${escapeHtml(displayMemberRole(state.data.member))}</span></div></div><button class="button quiet" id="logout" style="width:100%;justify-content:flex-start">↪ &nbsp; Sign out</button></div>
           </aside>
           <main class="main">
-            <header class="topbar"><div class="crumb">Research workspace <span style="padding:0 6px;color:#c0c8c1">/</span> ${escapeHtml(state.data.project.name)}</div><div class="top-actions">${state.config.adminEnabled ? '<button class="button quiet" id="admin-login">Admin Login</button>' : ''}<span class="role-tag">${state.data.member.role === 'lead' ? 'Lead' : state.data.member.role === 'manager' ? 'Project manager' : 'Annotator'}</span><button class="button quiet" id="top-logout" aria-label="Sign out">Sign out</button></div></header>
+            <header class="topbar"><div class="crumb">Research workspace <span style="padding:0 6px;color:#c0c8c1">/</span> ${escapeHtml(state.data.project.name)}</div><div class="top-actions">${state.config.adminEnabled ? '<button class="button quiet" id="admin-login">Admin Login</button>' : ''}<span class="role-tag">${escapeHtml(displayMemberRole(state.data.member))}</span><button class="button quiet" id="top-logout" aria-label="Sign out">Sign out</button></div></header>
             <div class="content"><div id="annotation-save-status" class="panel" role="status" aria-live="polite" style="padding:14px;margin-bottom:16px" hidden></div><div id="page-content"></div></div>
           </main>
         </div>`;
@@ -965,7 +969,7 @@
       root.querySelector('#invite-member').addEventListener('click', () => {
         const modal = document.createElement('div');
         modal.className = 'modal-backdrop';
-        modal.innerHTML = `<form class="modal-panel"><h2>Invite project member</h2><p>The member receives a private access code by email for this project.</p>${state.adminData?.emailTestingMode ? '<p class="error-notice">Email is using the Resend test sender. Inviting other people requires a verified sender domain.</p>' : ''}<label class="field-label" for="invite-name">Full name</label><input class="text-input" id="invite-name" required maxlength="80" autocomplete="name"><label class="field-label" for="invite-email">Email address</label><input class="text-input" id="invite-email" type="email" required autocomplete="email"><label class="field-label" for="invite-role">Project role</label><select class="text-input" id="invite-role"><option value="annotator">Annotator</option>${state.isAdmin || state.data.member.role === 'lead' ? '<option value="manager">Project manager</option>' : ''}</select><p id="invite-error" role="alert" style="color:#b04436"></p><div class="modal-actions"><button class="button secondary" type="button" id="cancel-invite">Cancel</button><button class="button" type="submit">Send invitation</button></div></form>`;
+        modal.innerHTML = `<form class="modal-panel"><h2>Invite project member</h2><p>The member receives a private access code by email for this project.</p>${state.adminData?.emailTestingMode ? '<p class="error-notice">Email is using the Resend test sender. Inviting other people requires a verified sender domain.</p>' : ''}<label class="field-label" for="invite-name">Full name</label><input class="text-input" id="invite-name" required maxlength="80" autocomplete="name"><label class="field-label" for="invite-email">Email address</label><input class="text-input" id="invite-email" type="email" required autocomplete="email"><label class="field-label" for="invite-role">Project role</label><select class="text-input" id="invite-role"><option value="annotator">Annotator</option><option value="adjudicator">Adjudicator</option>${state.isAdmin || state.data.member.role === 'lead' ? '<option value="manager">Project manager</option>' : ''}</select><p id="invite-error" role="alert" style="color:#b04436"></p><div class="modal-actions"><button class="button secondary" type="button" id="cancel-invite">Cancel</button><button class="button" type="submit">Send invitation</button></div></form>`;
         document.body.appendChild(modal);
         modal.querySelector('#invite-name').focus();
         modal.querySelector('#cancel-invite').onclick = () => modal.remove();
@@ -987,14 +991,17 @@
         if (!name || !name.trim()) return;
         const guidebook = window.prompt('Add a short guidebook for this project:') || '';
         const labels = window.prompt('Project labels, separated by commas:', 'Supported, Unsupported, Unclear') || '';
+        const annotatorCount=Number(window.prompt('How many independent annotators do you need?','2'));if(!Number.isInteger(annotatorCount)||annotatorCount<1||annotatorCount>100)return toast('Choose between 1 and 100 annotators.');
+        const judgeEmail=window.prompt('Adjudicator email (leave blank to invite later):')||'';const judgeName=judgeEmail?(window.prompt('Adjudicator name:')||''):'';
         try {
-          const result = await request('/api/project', { name, guidebook, labels: labels.split(',').map((label) => label.trim()).filter(Boolean) });
+          const result = await request('/api/project', { name, guidebook, labels: labels.split(',').map((label) => label.trim()).filter(Boolean),team:{annotatorCount,annotators:[],adjudicator:{name:judgeName,email:judgeEmail}} });
           state.code = result.code;
           sessionStorage.setItem('annotation-code', state.code);
           await loadState();
           state.page = 'team';
           render();
           revealCode('Save your new project lead access code. It will only be shown once.', result.code);
+          showProjectWarnings(result);
           toast('Project created. Invite annotators and import records to get started.');
         } catch (error) { toast(error.message); }
       });

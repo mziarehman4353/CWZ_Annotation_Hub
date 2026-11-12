@@ -80,6 +80,7 @@ window.addEventListener('beforeunload', event => { if (researchHasPending()) { e
 
 function renderLogin(errorMessage = '') {
   renderLegacyLogin(errorMessage);
+  const setup=document.getElementById('create-first-project');if(setup)mountProjectTeamSetup(setup.parentElement);
   const button = document.createElement('button'); button.type = 'button'; button.className = 'button secondary full'; button.style.marginTop = '12px'; button.textContent = 'Sign in with email and password';
   button.onclick = () => renderAccountDialog();
   document.querySelector('#login-form').appendChild(button);
@@ -96,13 +97,32 @@ function renderAccountDialog(invitation, invitationCode) {
       const payload = { email: modal.querySelector('#account-email').value, password: modal.querySelector('#account-password').value, ...(invitation ? { code: invitationCode } : {}), ...(modal.querySelector('#account-project') ? { memberId: modal.querySelector('#account-project').value } : {}) };
       const result = await request(invitation ? '/api/account-accept' : '/api/account-login', payload);
       if (result.projects) { modal.querySelector('#account-projects').innerHTML = `<label class="field-label" for="account-project">Project</label><select class="text-input" id="account-project">${result.projects.map(project => `<option value="${escapeHtml(project.memberId)}">${escapeHtml(project.name)} — ${escapeHtml(project.role)}</option>`).join('')}</select>`; button.disabled = false; return; }
-      state.code = result.token; sessionStorage.setItem('annotation-code', state.code); setData(result.data); state.page = 'dashboard'; modal.remove(); render();
+      state.code = result.token; sessionStorage.setItem('annotation-code', state.code);modal.remove();if(result.data?.accountStatus)return renderAccountNotice(result.data);setData(result.data); state.page = 'dashboard';render();
     } catch (error) { modal.querySelector('#account-error').textContent = error.message; button.disabled = false; }
   };
+}
+function renderAccountNotice(data){
+  state.data=null;state.isAdmin=false;
+  app.innerHTML=`<main class="login-wrap"><section class="login-side" style="grid-column:1/-1"><section class="login-card"><h2>You're signed in</h2><p>${escapeHtml(data.account?.email||'')}</p><h3>Project unavailable</h3><p role="status">${escapeHtml(data.message)}</p><button class="button secondary" data-account-signout>Sign out</button></section></section></main>`;
+  app.querySelector('[data-account-signout]').onclick=async()=>{try{await request('/api/account-logout',{});}catch{}state.code='';sessionStorage.removeItem('annotation-code');renderLogin();};
 }
 function researchSchema(record) {
   return state.data.research?.schemas.filter(schema => schema.dataset_id === record.dataset_id).sort((a, b) => b.version - a.version)[0];
 }
+function mountProjectTeamSetup(form){
+  if(!form||form.querySelector('[data-project-team]'))return;
+  const section=document.createElement('section');section.setAttribute('data-project-team','');section.style.cssText='margin:18px 0;padding:16px;border:1px solid #dce5de;border-radius:8px';
+  section.innerHTML='<h3>Project team</h3><label class="field-label">How many annotators do you need?<input class="text-input" data-team-count type="number" min="1" max="100" value="2" required></label><details class="setup-secondary"><summary>Invite annotators now (optional)</summary><p>You can also invite them later from Dataset & members.</p><div data-team-annotators></div></details><h3>Independent adjudicator</h3><p>This person reviews disagreements and must be different from the annotators. Enter their details now, or add them before starting annotation.</p><label class="field-label">Name<input class="text-input" data-team-judge-name autocomplete="off"></label><label class="field-label">Email<input class="text-input" data-team-judge-email type="email" autocomplete="off"></label>';
+  const button=form.querySelector('button[type="submit"],#create-first-project');if(button)button.before(section);else form.appendChild(section);
+  const bank=[];
+  function draw(){section.querySelectorAll('[data-team-person]').forEach(row=>{bank[Number(row.dataset.teamPerson)]={name:row.querySelector('[data-name]').value,email:row.querySelector('[data-email]').value};});const count=Number(section.querySelector('[data-team-count]').value);if(!Number.isInteger(count)||count<1||count>100)return;section.querySelector('[data-team-annotators]').innerHTML=Array.from({length:count},(_,i)=>`<fieldset data-team-person="${i}" style="padding:12px;margin:10px 0"><legend>Annotator ${i+1}</legend><label class="field-label">Name<input class="text-input" data-name value="${escapeHtml(bank[i]?.name||'')}"></label><label class="field-label">Email<input class="text-input" data-email type="email" value="${escapeHtml(bank[i]?.email||'')}"></label></fieldset>`).join('');}
+  section.querySelector('[data-team-count]').onchange=draw;draw();
+}
+function readProjectTeam(form){
+  const section=form?.querySelector('[data-project-team]');if(!section)return undefined;
+  return{annotatorCount:Number(section.querySelector('[data-team-count]').value),annotators:[...section.querySelectorAll('[data-team-person]')].map(row=>({name:row.querySelector('[data-name]').value,email:row.querySelector('[data-email]').value})),adjudicator:{name:section.querySelector('[data-team-judge-name]').value,email:section.querySelector('[data-team-judge-email]').value}};
+}
+function showProjectWarnings(result){if(!result.warnings?.length)return;const notice=document.createElement('div');notice.className='panel';notice.style.cssText='padding:16px;margin-bottom:16px';notice.setAttribute('role','alert');notice.innerHTML=`<b>Project created. Some invitations need attention:</b><ul>${result.warnings.map(warning=>`<li>${escapeHtml(warning)}</li>`).join('')}</ul><p>Invite these people from Dataset & members when email delivery is available.</p>`;document.querySelector('.content')?.prepend(notice);}
 async function researchRefresh(page) {
   if (state.isAdmin) await openAdminProject(state.adminProjectId, page || state.adminView);
   else { await loadState(); if (page) state.page = page; render(); }
@@ -122,6 +142,7 @@ const npcResearchFields = () => [
 
 function renderTeam(root) {
   renderLegacyTeam(root);
+  root.querySelector('table tbody')?.querySelectorAll('tr').forEach((row,index)=>{const member=state.data.roster?.[index];if(!member)return;if(member.roles?.some(role=>role!==member.role))row.children[1].textContent=displayMemberRole(member);if(member.permissions?.review&&!member.permissions?.annotate)row.children[3].textContent='Review / adjudication';});
   if (!state.data.research) return;
   root.querySelector('.page-head p').textContent = 'Set up your annotation dataset and invite your team.';
   root.querySelectorAll('.import-panel').forEach(panel => {
@@ -141,6 +162,7 @@ function renderTeam(root) {
   const datasetSelect = section.querySelector('#research-dataset');
   const textSelect = section.querySelector('#setup-text-column');
   section.querySelector('#research-codebook').value=state.data.project.guidebook||'';
+  if(state.data.research.team){const note=document.createElement('p');note.textContent=`Project team: ${state.data.research.team.required_annotators} independent annotators and a separate adjudicator.`;section.querySelector('[data-setup-people]').before(note);}
   section.querySelector('#setup-questions').hidden=true;
   section.querySelectorAll('.setup-step')[2].hidden=true;
   const mode = () => section.querySelector('[name="setup-mode"]:checked').value;
@@ -230,6 +252,9 @@ function renderTeam(root) {
     if(selected.some(field=>new Set(field.options.map(option=>option.value)).size!==field.options.length))return toast('Each label option should appear only once within its field.');
     if(new Set(selected.map(field=>field.key)).size!==selected.length)return toast('Use a different name for each field.');
     const annotatorIds=[...section.querySelectorAll('[data-research-person]:checked')].map(input=>input.dataset.researchPerson);if(!annotatorIds.length)return toast('Select at least one annotator.');
+    const team=state.data.research.team;
+    if(team&&annotatorIds.length<team.required_annotators)return toast(`This project needs ${team.required_annotators} annotators. Invite or select the remaining people first.`);
+    if(team?.adjudicator_required&&!state.data.roster.some(member=>member.active&&member.roles?.includes('adjudicator')&&member.permissions?.review&&!annotatorIds.includes(member.id)))return toast('Invite an independent adjudicator before starting annotation.');
     const prior=state.data.research.schemas.some(row=>row.dataset_id===datasetSelect.value);
     if(prior&&!window.confirm('Save a new version and require fresh annotations? Earlier answers will be preserved.'))return;
     busy=true;event.target.disabled=true;status.textContent='Preparing your annotation workspace…';
@@ -582,6 +607,7 @@ function renderResearchAdminManagement(root) {
   const list=section.querySelector('[data-restore-items]');if(!deleted.length)list.textContent='No deleted research items.';
   for(const event of deleted){const button=document.createElement('button');button.className='button secondary';button.style.margin='6px';button.textContent=`Restore ${event.entity_type}: ${event.entity_name||event.entity_id.slice(0,12)}`;button.onclick=async()=>{try{if(await manageArchivedEntity(state.data.project.id,event.entity_type,event.entity_id,'restore'))await researchRefresh('team');}catch(error){toast(error.message);}};list.appendChild(button);}
 }
+function displayMemberRole(member){const labels={lead:'Project owner',manager:'Project manager',annotator:'Annotator',adjudicator:'Adjudicator',reviewer:'Quality reviewer',researcher:'Researcher'};return(member.roles||[member.role]).map(role=>labels[role]||role).join(', ');}
 
 function renderResearchDatasetTable(root) {
   if (!state.data.research?.schemas.length || !(state.isAdmin || state.data.member.permissions?.manage)) return;
