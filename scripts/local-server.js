@@ -17,6 +17,7 @@ http.createServer(async (request, response) => {
   response.json = value => { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
   response.send = value => response.end(value);
   if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html; charset=utf-8'); return response.end(fs.readFileSync(path.join(root, 'public/index.html'))); }
+  if (url.pathname === '/research-ui.js') { response.setHeader('Content-Type', 'text/javascript; charset=utf-8'); return response.end(fs.readFileSync(path.join(root, 'public/research-ui.js'))); }
   if (!url.pathname.startsWith('/api/')) return response.status(404).json({ error: 'Not found.' });
   request.query = { ...Object.fromEntries(url.searchParams), action: url.pathname.slice(5) };
   try {
