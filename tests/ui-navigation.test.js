@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const html = fs.readFileSync(require('node:path').join(__dirname, '../public/index.html'), 'utf8');
+const html = fs.readFileSync(require('node:path').join(__dirname, '../public/index.html'), 'utf8').replace('<script src="/research-ui.js"></script>', `<script>${fs.readFileSync(require('node:path').join(__dirname, '../public/research-ui.js'), 'utf8')}</script>`);
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 function browser({ failProject = false } = {}) {
   const requests = [];

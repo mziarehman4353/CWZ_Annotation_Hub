@@ -327,7 +327,11 @@
       toast.timer = setTimeout(() => toastBox.classList.add('hidden'), 2800);
     }
     async function request(url, body) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
       const response = await fetch(url, {
+        signal: controller.signal,
         method: body === undefined ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', ...(state.code ? { 'x-access-code': state.code } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -335,6 +339,10 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Something went wrong.');
       return result;
+      } catch (error) {
+        if (error.name === 'AbortError') throw new Error('The request timed out. Reload to check whether it saved before trying again.');
+        throw error;
+      } finally { clearTimeout(timer); }
     }
     async function downloadAuthenticated(url, filename) {
       const response = await fetch(url, { headers: state.code ? { 'x-access-code': state.code } : {} });
@@ -380,7 +388,7 @@
       catch { state.config = { setupAvailable: false, sampleAccess: false }; }
       renderLogin(errorMessage);
     }
-    function renderLogin(errorMessage = '') {
+    function renderLegacyLogin(errorMessage = '') {
       const sampleCodes = state.config.sampleAccess ? `<div class="sample-codes"><p>Try the sample workspace</p>
         <button type="button" data-code="HUB-LEAD-73Q"><span>Project lead</span><code>HUB-LEAD-73Q</code></button>
         <button type="button" data-code="HUB-MAYA-4KP"><span>Annotator · Maya</span><code>HUB-MAYA-4KP</code></button>
@@ -549,6 +557,7 @@
       state.code = String(form.get('code')).trim().toUpperCase();
       try {
         const data = await request('/api/login', { code: state.code });
+        if (data.invitation) return renderAccountDialog(data.invitation, state.code);
         sessionStorage.setItem('annotation-code', state.code);
         setData(data);
         state.page = 'dashboard';
@@ -580,8 +589,9 @@
       return { total, complete: complete.length, agreed, disputes, resolved, ownDone, annotators };
     }
     function navMarkup() {
-      const canManage = ['lead', 'manager'].includes(state.data.member.role);
-      const visible = navItems.filter(([key]) => key !== 'adjudicate' && key !== 'team' || canManage);
+      const permissions = state.data.member.permissions;
+      const canManage = permissions?.manage ?? ['lead', 'manager'].includes(state.data.member.role);
+      const visible = navItems.filter(([key]) => key === 'team' ? canManage : key === 'adjudicate' ? (permissions?.review ?? canManage) : key === 'annotate' ? (permissions?.annotate ?? state.data.member.role === 'annotator') : true);
       return visible.map(([key, icon, title]) => `<button type="button" class="${state.page === key ? 'active' : ''}" data-page="${key}"><span class="nav-icon">${icon}</span>${title}</button>`).join('');
     }
     function render() {
@@ -613,12 +623,17 @@
       else renderDashboard(content);
       updateSaveStatus();
     }
-    function logout() {
+    async function logout() {
       if (saveQueue.length) return toast('Please save your pending decisions before signing out. Use Retry saving if needed.');
+      try { await request('/api/account-logout', {}); } catch {}
       state.code = '';
       state.data = null;
       sessionStorage.removeItem('annotation-code');
       renderLogin();
+    }
+    function renderReliability(statistics) {
+      if (!statistics) return '';
+      return `<h2 class="section-heading">Independent annotation reliability</h2><p>Calculated separately for each dataset from original submissions, before adjudication. Missing pairs are excluded. Matrix rows represent the first annotator; columns represent the second.</p>${statistics.reason ? `<p>${escapeHtml(statistics.reason)}</p>` : statistics.datasets.map(result => `<section class="panel table-wrap" style="margin-bottom:16px;padding:16px"><h3>${escapeHtml(result.name)}</h3><p>Paired observations: ${result.observations} · Raw agreement: ${result.rawAgreement === null ? 'Not estimable' : (result.rawAgreement * 100).toFixed(1) + '%'} · Cohen's kappa: ${result.kappa === null ? 'Not estimable' : result.kappa.toFixed(3)}${result.reason ? ` (${escapeHtml(result.reason)})` : ''}</p>${result.labels.length ? `<table><caption>Confusion matrix</caption><thead><tr><th>Label</th>${result.labels.map(label => `<th>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${result.labels.map((label, i) => `<tr><th>${escapeHtml(label)}</th>${result.confusionMatrix[i].map(count => `<td>${count}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}</section>`).join('')}`;
     }
     function fleissKappa(records, raters) {
       const complete = records.filter(record => labelCount(record) === raters);
@@ -634,7 +649,7 @@
       const expected = Object.values(counts).reduce((sum, n) => sum + (n / (complete.length * raters)) ** 2, 0);
       return expected >= 1 ? 'Undefined (one label only)' : ((observed - expected) / (1 - expected)).toFixed(3);
     }
-    function renderDashboard(root) {
+    function renderLegacyDashboard(root) {
       const { total, complete, agreed, disputes, resolved, ownDone, annotators } = statsForProject();
       const project = state.data.project;
       const isLead = ['lead', 'manager'].includes(state.data.member.role);
@@ -658,7 +673,7 @@
         </div>
         <h2 class="section-heading">Label distribution</h2>
         <section class="panel table-wrap"><table><thead><tr><th>Label</th><th>${isLead ? 'Active annotator submissions' : 'Your submissions'}</th><th>Final decisions</th></tr></thead><tbody>${[...new Set([...project.labels, ...(project.datasets || []).flatMap(dataset => dataset.labels)])].map(label => `<tr><td>${escapeHtml(label)}</td><td>${project.records.reduce((sum, record) => sum + Object.values(record.annotations).filter(value => value === label).length, 0)}</td><td>${isLead ? project.records.filter(record => record.adjudication === label || (recordStatus(record) === 'Agreement' && Object.values(record.annotations)[0] === label)).length : 'Private until review'}</td></tr>`).join('')}</tbody></table></section>
-        ${isLead ? `<p class="date-note" style="margin:16px 0">Fleiss' kappa: ${fleissKappa(project.records, annotators)}. Based on fully reviewed records and active annotators; exact agreement is shown above.</p>` : ''}
+        ${isLead ? renderReliability(state.data.statistics) : ''}
         <h2 class="section-heading">Recent records</h2>
         <section class="panel table-wrap"><table><thead><tr><th>Record</th><th>Status</th>${isLead ? '<th>Labels</th>' : '<th>Your work</th>'}</tr></thead><tbody>${project.records.slice(0, 5).map((record, index) => {
           const status = recordStatus(record);
@@ -673,7 +688,8 @@
       return project.datasets?.find(dataset => dataset.id === record?.dataset_id)?.labels || project.labels;
     }
     function renderAnnotate(root) {
-      const project = state.data.project;
+      if (state.data.research?.schemas.length && !state.researchLegacy) return renderResearchAnnotate(root);
+      const project = { ...state.data.project, records: state.data.project.records.filter(record => !state.data.research?.schemas.some(schema => schema.dataset_id === record.dataset_id)) };
       const record = project.records.find(entry => entry.id === state.reviseRecordId) || project.records.find((entry) => !entry.annotations[memberKey(state.data.member)]);
       state.selectedLabel = record?.annotations[memberKey(state.data.member)] || '';
       const done = project.records.filter((entry) => entry.annotations[memberKey(state.data.member)]).length;
@@ -741,6 +757,7 @@
       if (openGuide) openGuide.addEventListener('click', () => { state.page = 'guidebook'; render(); });
     }
     function renderAdjudicate(root) {
+      if (state.data.research?.schemas.length && !state.researchLegacyReview) return renderResearchAdjudicate(root);
       const { project } = state.data;
       const annotators = state.data.roster.filter((person) => person.role === 'annotator' && person.active !== false);
       const disagreements = project.records.filter((record) => labelCount(record) >= annotators.length && annotators.length > 0 && new Set(Object.values(record.annotations)).size > 1 && !record.adjudication);
@@ -764,7 +781,7 @@
     }
     function renderGuidebook(root) {
       const { project } = state.data;
-      const canEdit = state.data.member.role !== 'annotator';
+      const canEdit = state.data.member.permissions?.manage ?? state.data.member.role !== 'annotator';
       const download = project.guidebookFilename ? `<button class="button secondary" id="download-guidebook">Download ${escapeHtml(project.guidebookFilename)}</button>` : '';
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project reference</div><h1>Guidebook</h1><p>Shared rules and label definitions for ${escapeHtml(project.name)}.</p></div>${download || (canEdit ? '<span class="status done">Project editable</span>' : '<span class="status">Read only</span>')}</div>
         <div class="guide-layout"><section class="panel guide-editor">${canEdit ? `<label class="field-label" for="project-name">Project name</label><input class="text-input" id="project-name" value="${escapeHtml(project.name)}"><label class="field-label" for="guide-text">Annotation and adjudication rules</label><textarea id="guide-text" placeholder="Describe the task, define labels, add examples, and explain how to handle uncertainty.">${escapeHtml(project.guidebook)}</textarea><label class="field-label">Project labels</label><div class="label-editor"><input class="text-input" id="new-label" placeholder="Add a label"><button class="button secondary" id="add-label">Add label</button></div><div style="margin:10px 0">Suggested: ${['Positive', 'Neutral', 'Negative'].map(label => `<button type="button" class="button quiet" data-suggest-label="${label}">${label}</button>`).join('')}</div><div class="label-chips" id="label-chips">${project.labels.map((label, index) => `<button class="label-chip" type="button" data-remove-label="${index}" title="Remove label">${escapeHtml(label)} ×</button>`).join('')}</div><div class="import-actions" style="margin:16px 0"><input class="file-input" id="guidebook-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><button class="button secondary" id="upload-guidebook">Upload PDF or Word file</button>${project.guidebookFilename ? `<span style="color:#718078;font-size:12px">Current: ${escapeHtml(project.guidebookFilename)}</span>` : ''}</div><button class="button" id="save-guide">Save guidebook</button>` : `<h2 style="margin:0 0 16px;font:700 16px Manrope,sans-serif">${escapeHtml(project.name)}</h2><pre style="margin:0;color:#536157;font:400 13px/1.8 'DM Sans',sans-serif;white-space:pre-wrap">${escapeHtml(project.guidebook || 'No guidebook has been added yet.')}</pre><div class="label-chips" style="margin-top:22px">${project.labels.map((label) => `<span class="label-chip">${escapeHtml(label)}</span>`).join('')}</div>`}</section>
@@ -819,7 +836,7 @@
         } catch (error) { toast(error.message); }
       });
     }
-    function renderTeam(root) {
+    function renderLegacyTeam(root) {
       const roster = state.data.roster || [];
       const canCreateProject = state.data.member.role === 'lead' && !state.isAdmin;
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Project operations</div><h1>Dataset & members</h1><p>Upload your CSV dataset below, select the text column, and invite your project team.</p></div><div class="top-actions"><button class="button secondary" id="export-data">Export CSV</button>${canCreateProject ? '<button class="button secondary" id="new-project">＋ New project</button>' : ''}</div></div>
@@ -1011,7 +1028,9 @@
       }
       if (state.code) loadState(); else renderLogin();
     }
-    initialize();
+    // The workflow UI loads before initialize so it can extend existing pages.
   </script>
+  <script src="/research-ui.js"></script>
+  <script>initialize();</script>
 </body>
 </html>
