@@ -28,6 +28,8 @@ Save & Next validates all mandatory questions together and advances immediately,
 
 Admin management controls stay visible in Dataset & members; projects also have Delete on the main project list. For versioned research, deletion archives the entity, removes it from active work and preserves its history. Restore is available in Administrator controls or Show deleted projects. Editing published record text creates a new schema version and requires dataset reannotation. The annotator's dataset selector shows the number of configured fields and opens the latest assigned configuration by default; Refresh assignments loads configuration changes.
 
+New annotators are assigned to existing published datasets during onboarding. Existing annotators with no assignments are repaired when they sign in or refresh. Managers can use **Assign existing work** beside a member to add published datasets without creating a new question version or losing prior submissions. Adding a rater expands the required comparison group; items wait for their new independent answers, and decisions that did not cover that group require comparison/review again. Frozen projects do not gain new assignments.
+
 ## Permissions and version integrity
 
 Owners/system admins can assign several roles to a member in the builder's permissions section. Management, annotation, adjudication, quality review, reporting and exports are checked separately on the server. Researchers receive aggregate/final outputs. An annotating owner is blinded on unfinished assignments, including statistics and exports. An annotator cannot adjudicate their own item. System-admin access remains a separate trusted credential.

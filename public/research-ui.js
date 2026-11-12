@@ -244,6 +244,12 @@ function renderTeam(root) {
   if(state.data.member.permissions?.roles){const roles=document.createElement('div');section.after(roles);renderResearchRoles(roles);}
   renderResearchDatasetTable(root);
   if(state.isAdmin) renderResearchAdminManagement(root);
+  if(state.data.research.schemas.length&&!state.data.research.frozen){
+    root.querySelectorAll('table')[0]?.querySelectorAll('tbody tr').forEach((row,index)=>{
+      const member=state.data.roster?.[index];if(!member?.active||!(member.permissions?.annotate??member.role==='annotator'))return;
+      const button=document.createElement('button');button.className='button secondary';button.textContent='Assign existing work';button.onclick=async()=>{button.disabled=true;try{await researchRequest('assign',{memberId:member.id});await researchRefresh('team');toast('Annotator assigned. Their existing answers are preserved.');}catch(error){toast(error.message);button.disabled=false;}};row.lastElementChild.appendChild(button);
+    });
+  }
 }
 
 function researchInput(field, value, prefix) {
@@ -293,6 +299,7 @@ function renderResearchAnnotate(root) {
   if (!item) {
     root.querySelector('#research-workspace').innerHTML = `<section class="panel" style="padding:24px;margin-top:16px"><h2>No unfinished assigned items</h2><p>You can revisit submitted answers using the item selector. Ask a manager to reopen an answer if it needs a correction.</p>${assigned.length ? '<button class="button secondary" data-finish-previous>Previous record</button>' : ''}</section>`;
     const previous = root.querySelector('[data-finish-previous]');
+    if(!assigned.length){root.querySelector('#research-workspace h2').textContent='No assignments available';root.querySelector('#research-workspace p').textContent=data.frozen?'This research version is frozen. Ask the project owner about the next version.':'Ask the project manager to assign an active dataset, then choose Refresh assignments.';}
     if (previous) previous.onclick = () => { state.researchRecordId = assigned.at(-1).record_id; renderResearchAnnotate(root); updateResearchQueueNotice(); };
     return;
   }
