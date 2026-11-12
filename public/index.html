@@ -261,6 +261,62 @@
     ];
     const state = { code: sessionStorage.getItem('annotation-code') || '', data: null, config: { setupAvailable: false, sampleAccess: false, adminEnabled: false }, page: 'dashboard', selectedLabel: '', busy: false, isAdmin: false, adminData: null, adminProject: null };
 
+    let saveQueue = [];
+    let savingAnnotation = false;
+    let queueStorageKey = '';
+    function persistSaveQueue() {
+      if (queueStorageKey) sessionStorage.setItem(queueStorageKey, JSON.stringify(saveQueue));
+    }
+    function updateSaveStatus() {
+      const box = document.querySelector('#annotation-save-status');
+      if (!box) return;
+      const failed = saveQueue.find(job => job.error);
+      box.hidden = !saveQueue.length;
+      box.innerHTML = failed
+        ? `<strong>Not saved yet:</strong> ${saveQueue.length} decision(s) waiting. ${escapeHtml(failed.error)} <button class="button secondary" id="retry-annotations">Retry saving</button>`
+        : `Saving ${saveQueue.length} decision(s) in the background. You can keep annotating.`;
+      box.querySelector('#retry-annotations')?.addEventListener('click', () => {
+        saveQueue.forEach(job => delete job.error);
+        persistSaveQueue();
+        flushAnnotations();
+      });
+    }
+    async function flushAnnotations() {
+      if (savingAnnotation || !saveQueue.length || saveQueue[0].error) return updateSaveStatus();
+      savingAnnotation = true;
+      updateSaveStatus();
+      try {
+        while (saveQueue.length) {
+          const job = saveQueue[0];
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 15000);
+          try {
+            const response = await fetch('/api/annotate', {
+              method: 'POST', signal: controller.signal,
+              headers: { 'Content-Type': 'application/json', 'x-access-code': state.code },
+              body: JSON.stringify({ recordId: job.recordId, label: job.label }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Save failed.');
+            saveQueue.shift();
+            persistSaveQueue();
+          } catch (error) {
+            job.error = error.name === 'AbortError' ? 'The server took too long. Please retry.' : error.message;
+            persistSaveQueue();
+            break;
+          } finally { clearTimeout(timeout); }
+          updateSaveStatus();
+        }
+      } finally { savingAnnotation = false; updateSaveStatus(); }
+    }
+    window.addEventListener('beforeunload', event => {
+      if (saveQueue.length) { event.preventDefault(); event.returnValue = ''; }
+    });
+    window.addEventListener('online', () => {
+      saveQueue.forEach(job => delete job.error);
+      persistSaveQueue();
+      flushAnnotations();
+    });
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     }
@@ -296,6 +352,18 @@
     function setData(data) {
       state.data = data;
       state.selectedLabel = '';
+      const key = `annotation-pending:${data.project.id}:${memberKey(data.member)}`;
+      if (queueStorageKey !== key) {
+        queueStorageKey = key;
+        try { saveQueue = JSON.parse(sessionStorage.getItem(key) || '[]'); }
+        catch { saveQueue = []; }
+        if (!Array.isArray(saveQueue)) saveQueue = [];
+      }
+      for (const job of saveQueue) {
+        const record = data.project.records.find(record => record.id === job.recordId);
+        if (record) record.annotations[memberKey(data.member)] = job.label;
+      }
+      if (data.member.role === 'annotator') queueMicrotask(flushAnnotations);
     }
     async function loadState() {
       try {
@@ -529,7 +597,7 @@
           </aside>
           <main class="main">
             <header class="topbar"><div class="crumb">Research workspace <span style="padding:0 6px;color:#c0c8c1">/</span> ${escapeHtml(state.data.project.name)}</div><div class="top-actions">${state.config.adminEnabled ? '<button class="button quiet" id="admin-login">Admin Login</button>' : ''}<span class="role-tag">${state.data.member.role === 'lead' ? 'Lead' : state.data.member.role === 'manager' ? 'Project manager' : 'Annotator'}</span><button class="button quiet" id="top-logout" aria-label="Sign out">Sign out</button></div></header>
-            <div class="content" id="page-content"></div>
+            <div class="content"><div id="annotation-save-status" class="panel" role="status" aria-live="polite" style="padding:14px;margin-bottom:16px" hidden></div><div id="page-content"></div></div>
           </main>
         </div>`;
       document.querySelectorAll('[data-page]').forEach((button) => button.addEventListener('click', () => { state.page = button.dataset.page; render(); }));
@@ -543,8 +611,10 @@
       else if (state.page === 'guidebook') renderGuidebook(content);
       else if (state.page === 'team') renderTeam(content);
       else renderDashboard(content);
+      updateSaveStatus();
     }
     function logout() {
+      if (saveQueue.length) return toast('Please save your pending decisions before signing out. Use Retry saving if needed.');
       state.code = '';
       state.data = null;
       sessionStorage.removeItem('annotation-code');
@@ -614,11 +684,13 @@
         : `<section class="panel empty-state"><div class="empty-symbol">✓</div><h2>You're all caught up</h2><p>You've labeled all ${project.records.length} records assigned to this project. New records will appear here when the project lead adds them.</p></section>`}`;
       const offlineDownload = root.querySelector('#download-offline');
       if (offlineDownload) offlineDownload.addEventListener('click', async () => {
+        if (saveQueue.length) return toast('Wait for pending decisions to save before downloading.');
         try { await downloadAuthenticated('/api/export', `${project.name.replace(/[^a-z0-9-_]+/gi, '-')}-annotations.csv`); }
         catch (error) { toast(error.message); }
       });
       const offlineUpload = root.querySelector('#upload-offline');
       if (offlineUpload) offlineUpload.addEventListener('click', async () => {
+        if (saveQueue.length) return toast('Save pending decisions before uploading offline labels.');
         const file = root.querySelector('#offline-file').files[0];
         if (!file) return toast('Choose your completed CSV first.');
         if (file.size > 2 * 1024 * 1024) return toast('CSV files must be 2 MB or smaller.');
@@ -636,20 +708,25 @@
         root.querySelector('#submit-label').disabled = false;
       }));
       const submit = root.querySelector('#submit-label');
-      if (submit) submit.addEventListener('click', async () => {
-        if (!state.selectedLabel || state.busy) return;
-        state.busy = true;
-        submit.disabled = true;
+      if (submit) submit.addEventListener('click', () => {
+        if (!state.selectedLabel || submit.disabled) return;
         const label = state.selectedLabel;
-        try {
-          await request('/api/annotate', { recordId: record.id, label });
-          record.annotations[memberKey(state.data.member)] = label;
-          state.reviseRecordId = '';
-          state.selectedLabel = '';
-          render();
-          toast('Label saved.');
-        } catch (error) { toast(error.message); submit.disabled = false; }
-        finally { state.busy = false; }
+        submit.disabled = true;
+        const job = { recordId: record.id, label };
+        saveQueue.push(job);
+        try { persistSaveQueue(); }
+        catch {
+          saveQueue.pop();
+          submit.disabled = false;
+          return toast('This browser could not store the pending decision. Free browser storage and retry.');
+        }
+        record.annotations[memberKey(state.data.member)] = label;
+        record.adjudication = null;
+        state.reviseRecordId = '';
+        state.selectedLabel = '';
+        renderAnnotate(root);
+        updateSaveStatus();
+        flushAnnotations();
       });
       root.querySelector('#revise-record').addEventListener('change', event => {
         state.reviseRecordId = event.target.value;

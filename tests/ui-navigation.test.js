@@ -97,10 +97,10 @@ test('annotator saves without reloading project and revises a numbered record', 
     d.querySelector('[data-label="Negative"]').click();
     rejectSave = true;
     d.querySelector('#submit-label').click(); await tick();
-    assert.equal(d.querySelector('.task-text').textContent, 'First');
-    assert.equal(d.querySelector('#submit-label').disabled, false);
+    assert.equal(d.querySelector('.task-text').textContent, 'Second');
+    assert.ok(d.querySelector('#retry-annotations'));
     rejectSave = false;
-    d.querySelector('#submit-label').click(); await tick();
+    d.querySelector('#retry-annotations').click(); await tick();
     assert.match(d.querySelector('#revise-record option[value="r1"]').textContent, /Negative/);
     assert.equal(calls.filter(url => url === '/api/state').length, 1);
   } finally { dom.window.close(); }
@@ -121,4 +121,60 @@ test('dataset upload sends its name and selected label choices', async () => {
     assert.deepEqual(upload.body.records, ['Excellent service']);
     assert.equal(b.errors.length, 0);
   } finally { b.dom.window.close(); }
+});
+
+test('slow saves do not delay navigation; queued revisions save in order and survive refresh', async () => {
+  const pending = [];
+  const calls = [];
+  let stored;
+  function open(saved) {
+    return new JSDOM(html, { url: 'http://localhost', runScripts: 'dangerously', beforeParse(window) {
+      window.sessionStorage.setItem('annotation-code', 'annotator');
+      if (saved) window.sessionStorage.setItem('annotation-pending:p:a', saved);
+      window.fetch = async (url, options = {}) => {
+        if (url === '/api/annotate') {
+          calls.push(JSON.parse(options.body));
+          return new Promise(resolve => pending.push(resolve));
+        }
+        const body = url === '/api/status' ? { adminEnabled: false } : { project: { id: 'p', name: 'Project', guidebook: '', labels: ['Yes', 'No'], records: [{ id: '1', text: 'First', annotations: {} }, { id: '2', text: 'Second', annotations: {} }] }, member: { id: 'a', name: 'Annotator', role: 'annotator' }, annotatorCount: 1 };
+        return { ok: true, json: async () => body };
+      };
+    } });
+  }
+  let dom = open();
+  try {
+    await tick();
+    let d = dom.window.document;
+    d.querySelector('[data-page="annotate"]').click();
+    d.querySelector('[data-label="Yes"]').click();
+    d.querySelector('#submit-label').click();
+    // No tick or server response: navigation must happen in the click itself.
+    assert.equal(d.querySelector('.task-text').textContent, 'Second');
+    d.querySelector('[data-label="No"]').click(); d.querySelector('#submit-label').click();
+    assert.match(d.body.textContent, /Saving 2 decision/);
+    assert.equal(calls.length, 1, 'Only one request in flight');
+    const select = d.querySelector('#revise-record'); select.value = '1'; select.dispatchEvent(new dom.window.Event('change'));
+    d.querySelector('[data-label="No"]').click(); d.querySelector('#submit-label').click();
+    assert.equal(calls.length, 1);
+    const leave = new dom.window.Event('beforeunload', { cancelable: true });
+    dom.window.dispatchEvent(leave); assert.equal(leave.defaultPrevented, true);
+    pending.shift()({ ok: true, json: async () => ({ ok: true }) }); await tick();
+    assert.deepEqual(calls[1], { recordId: '2', label: 'No' });
+    pending.shift()({ ok: false, json: async () => ({ error: 'Connection lost' }) }); await tick();
+    assert.match(d.querySelector('#annotation-save-status').textContent, /Connection lost/);
+    stored = dom.window.sessionStorage.getItem('annotation-pending:p:a');
+    assert.equal(JSON.parse(stored).length, 2);
+    dom.window.close();
+    dom = open(stored); await tick(); d = dom.window.document;
+    d.querySelector('[data-page="annotate"]').click();
+    assert.match(d.body.textContent, /all caught up/);
+    assert.ok(d.querySelector('#retry-annotations'));
+    d.querySelector('#retry-annotations').click();
+    assert.deepEqual(calls.at(-1), { recordId: '2', label: 'No' });
+    pending.shift()({ ok: true, json: async () => ({ ok: true }) }); await tick();
+    assert.deepEqual(calls.at(-1), { recordId: '1', label: 'No' });
+    pending.shift()({ ok: true, json: async () => ({ ok: true }) }); await tick();
+    assert.equal(d.querySelector('#annotation-save-status').hidden, true);
+    assert.equal(dom.window.sessionStorage.getItem('annotation-pending:p:a'), '[]');
+  } finally { dom.window.close(); }
 });

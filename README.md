@@ -73,7 +73,7 @@ For an existing installation, run `supabase/migrations/20261112_dataset_labels.s
 
 Administrators can edit/restore/delete members, edit/delete records, clear datasets, and delete projects from Team & data. Project managers can edit/delete records and clear their own dataset. Destructive controls ask for confirmation. Team & data includes a dataset name and label choices before CSV or pasted imports, with a Positive, Neutral, Negative preset. Each upload has its own labels; annotators and adjudicators see those choices for its records. Admins and managers can rename datasets, edit their labels, and delete an individual dataset. Used labels cannot be removed. Existing records keep the project labels from Guidebook.
 
-Annotators can use the record selector to revisit any item and change its decision. Saving advances using records already loaded in memory, without a full project reload or email delivery on the save path. A failed save keeps the current decision available to retry.
+Annotators can use the record selector to revisit any item and change its decision. Submitting advances immediately using records already loaded in memory. Decisions save sequentially in the background so repeated revisions cannot arrive out of order. The pending queue survives refresh in the same tab, displays save failures with Retry saving, and warns before closing with unsaved decisions. Sign-out and offline imports/exports wait until pending decisions are saved. No database migration is needed for this speed improvement.
 
 
 To apply the update manually:
