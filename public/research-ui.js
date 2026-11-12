@@ -105,6 +105,9 @@ function renderAccountNotice(data){
   state.data=null;state.isAdmin=false;
   app.innerHTML=`<main class="login-wrap"><section class="login-side" style="grid-column:1/-1"><section class="login-card"><h2>You're signed in</h2><p>${escapeHtml(data.account?.email||'')}</p><h3>Project unavailable</h3><p role="status">${escapeHtml(data.message)}</p><button class="button secondary" data-account-signout>Sign out</button></section></section></main>`;
   app.querySelector('[data-account-signout]').onclick=async()=>{try{await request('/api/account-logout',{});}catch{}state.code='';sessionStorage.removeItem('annotation-code');renderLogin();};
+  if(data.accountStatus==='project_available'){
+    app.querySelector('h3').textContent='Project available';const button=document.createElement('button');button.className='button';button.textContent='Continue to project';app.querySelector('[data-account-signout]').before(button);button.onclick=()=>{renderAccountDialog();document.getElementById('account-email').value=data.account.email;};
+  }
 }
 function researchSchema(record) {
   return state.data.research?.schemas.filter(schema => schema.dataset_id === record.dataset_id).sort((a, b) => b.version - a.version)[0];

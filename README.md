@@ -36,6 +36,8 @@ Project creation asks for the planned annotator count and an independent adjudic
 
 Email/password authentication remains available when a user's project is deleted. Deleted projects are excluded from their project picker; if no accessible project remains, they see a signed-in notice asking the administrator for a project assignment. That restricted account view exposes no research data or project management controls.
 
+Existing accounts can sign in with their usual password to accept a valid new invitation sent to the same email. A previous deleted project does not hide that new invitation. If several active projects/invitations exist, the user chooses which one to enter. First-time users still use the emailed code to create their account. Expired/revoked invitations cannot grant access.
+
 Owners/system admins can assign several roles to a member in the builder's permissions section. Management, annotation, adjudication, quality review, reporting and exports are checked separately on the server. Researchers receive aggregate/final outputs. An annotating owner is blinded on unfinished assignments, including statistics and exports. An annotator cannot adjudicate their own item. System-admin access remains a separate trusted credential.
 
 Changed questions create a new schema version and explicitly require reannotation. Published research source records are immutable. Legacy labeled datasets cannot have new questions silently applied to their existing labels; import a separate dataset/project for the versioned workflow. Keep legacy and versioned datasets in separate projects when freezing research.

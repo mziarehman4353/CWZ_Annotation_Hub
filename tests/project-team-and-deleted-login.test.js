@@ -32,8 +32,10 @@ test('project creation configures annotators and an independent adjudicator; del
   for(let i=0;i<150&&!dom.window.document.querySelector('[data-account-signout]');i++)await new Promise(resolve=>setTimeout(resolve,20));
   assert.match(dom.window.document.body.textContent,/You're signed in/);assert.match(dom.window.document.body.textContent,/ask the administrator/);assert.equal(dom.window.document.querySelector('[data-project-delete],#delete-project,[data-delete-current-project]'),null);assert.deepEqual(errors,[]);
   const next=await call('admin-create-project',{name:'New project',labels:['Y','N']},null,true);const invited=await call('admin-invite',{projectId:next.body.projectId,name:'Alice',email:'a@example.com'},null,true);assert.equal(invited.status,201);
-  assert.equal((await call('account-accept',{code:invites.get('a@example.com'),password:'A long account password'})).status,200);
+  const available=await call('state',{},signed.body.token,false,'GET');assert.equal(available.body.accountStatus,'project_available','an old deleted-project notice detects the new invitation');
+  assert.equal((await call('account-login',{email:'a@example.com',password:'incorrect'})).status,401);
   const active=await call('account-login',{email:'a@example.com',password:'A long account password'});assert.equal(active.status,200);assert.equal(active.body.data.project.id,next.body.projectId);assert.equal(active.body.projects,undefined,'deleted project is not shown as a project choice');
+  assert.equal((await call('account-accept',{code:invites.get('a@example.com'),password:'A long account password'})).status,401,'password sign-in redeems the pending invitation once');
   dom.window.close();
   dom=new JSDOM(html,{url:'http://localhost',runScripts:'dangerously',virtualConsole:console,beforeParse(window){window.confirm=()=>true;window.fetch=async(url,options={})=>{const parsed=new URL(url,'http://localhost');const result=await call(parsed.pathname.slice(5),options.body?JSON.parse(options.body):{},null,true,options.method||'GET',Object.fromEntries(parsed.searchParams));return{ok:result.status<400,json:async()=>result.body};};}});
   for(let i=0;i<150&&!dom.window.document.querySelector('[data-team-count]');i++)await new Promise(resolve=>setTimeout(resolve,20));
