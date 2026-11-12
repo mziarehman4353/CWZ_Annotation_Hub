@@ -34,6 +34,9 @@ test('Save & Next advances immediately, validates all fields once, remembers cod
   try{
     const published=await api('research-publish',{datasetId:'d',annotatorIds:['a'],fields:[{key:'intent',name:'Intent',options:['Y','N']},{key:'safety',name:'Safety',options:['Y','N']}]});assert.equal(published.status,200);
     const a=browser('a',true);browsers.push(a);await until(()=>a.document.querySelector('[data-page="annotate"]'));a.document.querySelector('[data-page="annotate"]').click();
+    a.dom.window.eval('state.researchLegacy=true');a.document.querySelector('[data-page="annotate"]').click();
+    assert.equal(a.document.querySelectorAll('[data-answer]').length,2,'entering annotation resets the old single-label view');
+    assert.match(a.document.querySelector('[data-annotation-dataset]').textContent,/2 fields per record/);
     const fill=()=>a.document.querySelectorAll('[data-answer]').forEach(input=>{input.value='Y';input.dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));});
     fill();a.document.querySelector('#research-ack').checked=true;a.document.querySelector('#research-submit').click();
     assert.equal(a.document.querySelector('[data-current-record]').textContent,'Record 2 of 6');

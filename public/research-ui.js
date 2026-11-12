@@ -27,7 +27,7 @@ function hydrateResearchQueue() {
 function updateResearchQueueNotice() {
   const progress = document.querySelector('[data-research-progress]');
   if (progress && state.data?.research) {
-    const items = state.data.research.items.filter(item => item.assigned);
+    const items = state.data.research.items.filter(item => item.assigned && (!state.researchDatasetId || state.data.research.schemas.find(schema=>schema.id===item.schema_id)?.dataset_id===state.researchDatasetId));
     const saved = items.filter(item => item.submission?.status === 'submitted').length;
     const pending = items.filter(item => item.submission?.status === 'pending').length;
     progress.textContent = `${saved + pending} / ${items.length} completed. ${saved} saved and locked${pending ? `; ${pending} saving in the background` : ''}.`;
@@ -125,6 +125,7 @@ function renderTeam(root) {
   if (!state.data.research) return;
   root.querySelector('.page-head p').textContent = 'Set up your annotation dataset and invite your team.';
   root.querySelectorAll('.import-panel').forEach(panel => {
+    if(panel.querySelector('h2')?.textContent !== 'Upload dataset') return;
     const details = document.createElement('details'); details.className = 'setup-secondary';
     const summary = document.createElement('summary'); summary.textContent = panel.querySelector('h2')?.textContent === 'Upload dataset' ? 'Other import options (paste text)' : panel.querySelector('h2')?.textContent || 'Dataset management';
     panel.before(details); details.append(summary,panel);
@@ -242,6 +243,7 @@ function renderTeam(root) {
   draw();
   if(state.data.member.permissions?.roles){const roles=document.createElement('div');section.after(roles);renderResearchRoles(roles);}
   renderResearchDatasetTable(root);
+  if(state.isAdmin) renderResearchAdminManagement(root);
 }
 
 function researchInput(field, value, prefix) {
@@ -273,11 +275,18 @@ function researchContext(record) {
 }
 function renderResearchAnnotate(root) {
   const data = state.data.research;
-  const assigned = data.items.filter(item => item.assigned);
+  const allAssigned = data.items.filter(item => item.assigned);
+  const available = data.schemas.filter(schema=>allAssigned.some(item=>item.schema_id===schema.id)).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+  if(!available.some(schema=>schema.dataset_id===state.researchDatasetId))state.researchDatasetId=available[0]?.dataset_id;
+  const assigned = allAssigned.filter(item=>data.schemas.find(schema=>schema.id===item.schema_id)?.dataset_id===state.researchDatasetId);
   const item = assigned.find(row => row.record_id === state.researchRecordId) || assigned.find(row => !['submitted','pending'].includes(row.submission?.status));
   const done = assigned.filter(row => ['submitted','pending'].includes(row.submission?.status)).length;
   root.innerHTML = `<div class="page-head"><div><h1>Independent annotation</h1><p>${done} / ${assigned.length} items submitted and locked. Each item contains its configured questions.</p></div><button class="button secondary" id="research-legacy">Single-label datasets</button></div><label class="field-label" for="research-jump">Review an assigned item</label><select class="text-input" id="research-jump"><option value="">Next unfinished item</option>${assigned.map((row, i) => `<option value="${escapeHtml(row.record_id)}" ${item?.record_id === row.record_id ? 'selected' : ''}>Item ${i + 1} — ${row.submission?.status || 'not started'}</option>`).join('')}</select><div id="research-workspace"></div>`;
   root.querySelector('#research-legacy').onclick = () => { state.researchLegacy = true; render(); };
+  root.querySelector('#research-legacy').hidden=!state.data.project.records.some(record=>!researchSchema(record));
+  const datasetPicker=document.createElement('label');datasetPicker.className='field-label';datasetPicker.innerHTML=`Annotation dataset<select class="text-input" data-annotation-dataset>${available.map(schema=>`<option value="${escapeHtml(schema.dataset_id)}">${escapeHtml(state.data.project.datasets.find(dataset=>dataset.id===schema.dataset_id)?.name||'Dataset')} — ${schema.fields.length} ${schema.fields.length===1?'field':'fields'} per record</option>`).join('')}</select>`;
+  root.querySelector('.page-head').after(datasetPicker);datasetPicker.querySelector('select').value=state.researchDatasetId||'';datasetPicker.querySelector('select').onchange=event=>{state.researchDatasetId=event.target.value;state.researchRecordId='';renderResearchAnnotate(root);};
+  const refresh=document.createElement('button');refresh.className='button secondary';refresh.textContent='Refresh assignments';root.querySelector('.page-head').appendChild(refresh);refresh.onclick=()=>researchHasPending()?toast('Wait for pending records to save before refreshing assignments.'):researchRefresh('annotate');
   root.querySelector('.page-head p').setAttribute('data-research-progress','');
   updateResearchQueueNotice();
   root.querySelector('#research-jump').onchange = event => { state.researchRecordId = event.target.value; render(); };
@@ -536,6 +545,37 @@ function renderResearchRoles(parent) {
   };
 }
 
+async function manageArchivedEntity(projectId,entityType,entityId,operation) {
+  if(!window.confirm(operation==='restore'?'Restore this item to the active workspace?':'Delete this item from the active workspace? Its research history will be retained, and you can restore it.'))return false;
+  await request('/api/research-manage',{projectId,entityType,entityId,operation,reason:`Administrator confirmed ${operation} from the management panel.`});
+  return true;
+}
+function renderAdminProjectDeleteControls(root) {
+  const toggle=document.createElement('button');toggle.className='button secondary';toggle.style.marginBottom='16px';toggle.textContent=state.showArchivedProjects?'Hide deleted projects':'Show deleted projects';toggle.onclick=()=>{state.showArchivedProjects=!state.showArchivedProjects;render();};root.prepend(toggle);
+  root.querySelectorAll('[data-admin-project][data-project-view="dashboard"]').forEach(open=>{
+    const project=state.adminData.projects.find(project=>project.id===open.dataset.adminProject);
+    const button=document.createElement('button');button.className='button quiet';button.textContent=project?.archived?'Restore project':'Delete project';button.setAttribute('data-project-delete',open.dataset.adminProject);
+    open.parentElement.appendChild(button);
+    button.onclick=async()=>{try{if(await manageArchivedEntity(project.id,'project',project.id,project.archived?'restore':'archive')){await refreshAdmin();render();}}catch(error){toast(error.message);}};
+  });
+}
+function renderResearchAdminManagement(root) {
+  const section=document.createElement('section');section.className='panel';section.style.cssText='padding:20px;margin-bottom:20px';
+  root.querySelector('.page-head').after(section);
+  root.querySelectorAll('[data-edit-dataset]').forEach(button=>{
+    const dataset=state.data.project.datasets.find(dataset=>dataset.id===button.dataset.editDataset);
+    if(!state.data.research.schemas.some(schema=>schema.dataset_id===dataset?.id))return;
+    button.textContent='Rename dataset';button.onclick=async()=>{const name=window.prompt('Dataset name:',dataset.name);if(!name?.trim())return;try{await researchRequest('manage',{entityType:'dataset',entityId:dataset.id,operation:'rename',name,reason:'Administrator renamed dataset.'});await researchRefresh('team');}catch(error){toast(error.message);}};
+    const edit=document.createElement('button');edit.className='button secondary';edit.textContent='Edit annotation fields';edit.onclick=()=>{const select=root.querySelector('#research-dataset');select.value=dataset.id;select.dispatchEvent(new Event('change'));root.querySelector('.setup-wizard').scrollIntoView?.({behavior:'smooth'});};button.after(edit);
+  });
+  section.innerHTML='<h2>Administrator controls</h2><p>Edit datasets and records using the controls below. Deleted research items are removed from active work and can be restored here; their history stays intact.</p><button class="button quiet" data-delete-current-project>Delete project</button><h3>Restore deleted items</h3><div data-restore-items></div>';
+  section.querySelector('[data-delete-current-project]').onclick=async()=>{try{if(await manageArchivedEntity(state.data.project.id,'project',state.data.project.id,'archive'))await adminHome();}catch(error){toast(error.message);}};
+  const latest=new Map();for(const event of state.data.research.events||[])if(['entity_archived','entity_restored'].includes(event.type))latest.set(`${event.entity_type}:${event.entity_id}`,event);
+  const deleted=[...latest.values()].filter(event=>event.type==='entity_archived');
+  const list=section.querySelector('[data-restore-items]');if(!deleted.length)list.textContent='No deleted research items.';
+  for(const event of deleted){const button=document.createElement('button');button.className='button secondary';button.style.margin='6px';button.textContent=`Restore ${event.entity_type}: ${event.entity_name||event.entity_id.slice(0,12)}`;button.onclick=async()=>{try{if(await manageArchivedEntity(state.data.project.id,event.entity_type,event.entity_id,'restore'))await researchRefresh('team');}catch(error){toast(error.message);}};list.appendChild(button);}
+}
+
 function renderResearchDatasetTable(root) {
   if (!state.data.research?.schemas.length || !(state.isAdmin || state.data.member.permissions?.manage)) return;
   const section = document.createElement('section'); section.className = 'panel'; section.style.cssText = 'padding:20px;margin:24px 0'; root.appendChild(section);
@@ -555,7 +595,7 @@ function renderResearchDatasetTable(root) {
       if (!allFields.has(field.key)) allFields.set(field.key, new Set());
       schema.annotator_ids.forEach(id => allFields.get(field.key).add(id));
     } }
-    const personName = id => state.data.roster?.find(person => person.id === id)?.name || id;
+    const personName = id => state.data.roster?.find(person => person.id === id)?.name || state.data.research.events?.filter(event=>event.entity_type==='member'&&event.entity_id===id).at(-1)?.entity_name || id;
     const personColumn = (key, id) => `${key} · ${personName(id)} (${id.slice(0, 6)})`;
     const allPeople = new Set([...allFields.values()].flatMap(people => [...people]));
     for (const id of allPeople) for (const property of ['annotation_id','status','revision','notes','started_at','submitted_at']) headers.add(`${personColumn('annotator',id)} · ${property}`);

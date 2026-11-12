@@ -544,10 +544,11 @@
       catch (error) { state.adminError = error.message; render(); }
     }
     function renderAdminHome(root) {
-      const projects = state.adminData?.projects || [];
+      const projects = (state.adminData?.projects || []).filter(project=>state.showArchivedProjects||!project.archived);
       const records = projects.reduce((total, project) => total + project.recordCount, 0);
       const members = projects.reduce((total, project) => total + project.memberCount, 0);
       root.innerHTML = `<div class="page-head"><div><div class="eyebrow" style="color:var(--green)">Global administration</div><h1>Research projects</h1><p>Select a project to upload datasets, invite members, and manage its guidebook.</p><p>Updates for ${escapeHtml(state.adminData?.adminEmail || '')}${state.adminData?.emailConfigured ? '' : ' · email delivery needs configuration'}</p></div></div><section class="stats"><article class="stat"><div class="stat-top">Projects <span class="stat-icon">▤</span></div><strong>${projects.length}</strong></article><article class="stat"><div class="stat-top">Members <span class="stat-icon">♧</span></div><strong>${members}</strong></article><article class="stat"><div class="stat-top">Records <span class="stat-icon">▤</span></div><strong>${records.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Email delivery <span class="stat-icon">✉</span></div><strong style="font-size:15px">${state.adminData?.emailConfigured ? (state.adminData?.emailTestingMode ? 'Testing only' : 'Configured') : 'Not configured'}</strong></article></section><h2 class="section-heading">Create project</h2><form class="panel guide-editor" id="admin-create-project-form"><label class="field-label" for="admin-project-name">Project name</label><input class="text-input" id="admin-project-name" required><label class="field-label" for="admin-project-labels">Labels, separated by commas</label><input class="text-input" id="admin-project-labels" value="Supported, Unsupported, Unclear" required><label class="field-label" for="admin-project-guide">Project guidebook</label><textarea id="admin-project-guide" placeholder="Describe annotation rules, label definitions, edge cases, and adjudication guidance."></textarea><button class="button" type="submit" style="margin-top:14px">Create project</button></form><h2 class="section-heading">Projects</h2><section class="panel table-wrap"><table><thead><tr><th>Project</th><th>Records</th><th>Members</th><th>Created</th><th>Project actions</th></tr></thead><tbody>${projects.map((project) => `<tr><td>${escapeHtml(project.name)}</td><td>${project.recordCount.toLocaleString()}</td><td>${project.memberCount}</td><td>${new Date(project.created_at).toLocaleDateString()}</td><td><div class="project-actions"><button type="button" class="button" data-admin-project="${escapeHtml(project.id)}" data-project-view="dashboard">Open project</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="team">Upload dataset / Members</button><button type="button" class="button secondary" data-admin-project="${escapeHtml(project.id)}" data-project-view="guidebook">Guidebook</button></div></td></tr>`).join('') || '<tr><td colspan="5">No projects yet.</td></tr>'}</tbody></table></section>`;
+      renderAdminProjectDeleteControls(root);
       root.querySelector('#admin-create-project-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = root.querySelector('#admin-project-name').value.trim();
@@ -636,7 +637,7 @@
             <div class="content"><div id="annotation-save-status" class="panel" role="status" aria-live="polite" style="padding:14px;margin-bottom:16px" hidden></div><div id="page-content"></div></div>
           </main>
         </div>`;
-      document.querySelectorAll('[data-page]').forEach((button) => button.addEventListener('click', () => { state.page = button.dataset.page; render(); }));
+      document.querySelectorAll('[data-page]').forEach((button) => button.addEventListener('click', () => { state.page = button.dataset.page; if(state.page==='annotate'){state.researchLegacy=false;state.researchRecordId='';state.researchDatasetId='';} render(); }));
       document.getElementById('logout').addEventListener('click', logout);
       document.getElementById('top-logout').addEventListener('click', logout);
       const adminLoginButton = document.getElementById('admin-login');
@@ -716,7 +717,7 @@
       return project.datasets?.find(dataset => dataset.id === record?.dataset_id)?.labels || project.labels;
     }
     function renderAnnotate(root) {
-      if (state.data.research?.schemas.length && !state.researchLegacy) return renderResearchAnnotate(root);
+      if (state.data.research?.schemas.length && (!state.researchLegacy || !state.data.project.records.some(record=>!researchSchema(record)))) return renderResearchAnnotate(root);
       const project = { ...state.data.project, records: state.data.project.records.filter(record => !state.data.research?.schemas.some(schema => schema.dataset_id === record.dataset_id)) };
       const record = project.records.find(entry => entry.id === state.reviseRecordId) || project.records.find((entry) => !entry.annotations[memberKey(state.data.member)]);
       state.selectedLabel = record?.annotations[memberKey(state.data.member)] || '';
@@ -904,16 +905,17 @@
         mutate('dataset-update', { datasetId: dataset.id, datasetName: name, labels: labels.split(',').map(label => label.trim()).filter(Boolean) }, 'Dataset updated.');
       });
       datasetsPanel.querySelectorAll('[data-delete-dataset]').forEach(button => button.onclick = () => {
-        if (confirm('Permanently delete this dataset and all its records and annotations?')) mutate('dataset-delete', { datasetId: button.dataset.deleteDataset }, 'Dataset deleted.');
+        if (confirm(state.isAdmin&&state.data.research?.schemas.length?'Delete this dataset from active work? Research history will be retained and can be restored.':'Permanently delete this dataset and all its records and annotations?')) mutate('dataset-delete', { datasetId: button.dataset.deleteDataset }, 'Dataset deleted.');
       });
       operations.querySelector('#edit-record').onclick = () => {
         if (!selectedRecord()) return;
+        if(state.isAdmin&&researchSchema(selectedRecord())&&!confirm('Editing published text creates a new dataset schema version and requires independent reannotation. Earlier answers will be preserved. Continue?'))return;
         mutate('record-update', { recordId: selectedRecord().id, text: operations.querySelector('#record-text').value }, 'Record updated.');
       };
       operations.querySelector('#delete-record').onclick = () => { if (selectedRecord() && confirm('Delete this record and all its annotations?')) mutate('record-delete', { recordId: selectedRecord().id }, 'Record deleted.'); };
-      operations.querySelector('#clear-dataset').onclick = () => { if (confirm('Permanently delete every record and annotation in this project?')) mutate('dataset-clear', {}, 'Dataset cleared.'); };
+      operations.querySelector('#clear-dataset').onclick = () => { if (confirm(state.isAdmin&&state.data.research?.schemas.length?'Clear active datasets? Research history will be retained and can be restored.':'Permanently delete every record and annotation in this project?')) mutate('dataset-clear', {}, 'Dataset cleared.'); };
       operations.querySelector('#delete-project')?.addEventListener('click', async () => {
-        if (!confirm('Permanently delete this project, its members, dataset and annotations?')) return;
+        if (!confirm(state.data.research?.schemas.length?'Delete this project from active work? Research history will be retained and can be restored.':'Permanently delete this project, its members, dataset and annotations?')) return;
         try { await request('/api/project-delete', { projectId: state.data.project.id }); await adminHome(); toast('Project deleted.'); } catch (error) { toast(error.message); }
       });
       if (state.isAdmin) root.querySelectorAll('tbody tr').forEach((row, index) => {
@@ -926,7 +928,7 @@
           mutate('member-update', { memberId: person.id, name, email, active: true }, 'Member updated.');
         };
         const remove = document.createElement('button'); remove.className = 'button quiet'; remove.textContent = 'Delete';
-        remove.onclick = () => { if (confirm('Permanently delete this member and their annotations?')) mutate('member-delete', { memberId: person.id }, 'Member deleted.'); };
+        remove.onclick = () => { if (confirm(state.data.research?.schemas.length?'Remove this member and their access? Earlier research answers will remain preserved.':'Permanently delete this member and their annotations?')) mutate('member-delete', { memberId: person.id }, 'Member deleted.'); };
         row.lastElementChild.append(edit, remove);
       });
       root.querySelector('#export-data').addEventListener('click', async () => {
