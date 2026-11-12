@@ -122,77 +122,126 @@ const npcResearchFields = () => [
 
 function renderTeam(root) {
   renderLegacyTeam(root);
-  renderResearchDatasetTable(root);
-  const section = document.createElement('section');
-  section.className = 'panel'; section.style.cssText = 'padding:24px;margin-top:24px';
-  root.prepend(section);
-  if (!state.data.research) { section.innerHTML = '<h2>Multiple annotation questions</h2><p>Run the research workflow database migration to enable versioned forms. Existing single-label datasets remain available.</p>'; return; }
-  const datasets = state.data.project.datasets || [];
-  const annotators = (state.data.roster || []).filter(person => person.active && (person.permissions?.annotate ?? person.role === 'annotator'));
-  section.innerHTML = `<h2>Annotation form builder</h2><p>Dataset columns contain imported information. Annotation fields are the questions your team answers. Each question has its own labels and instructions.</p><label class="field-label" for="research-dataset">Dataset</label><select id="research-dataset" class="text-input"><option value="">Choose an uploaded dataset</option>${datasets.map(dataset => `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.name)}</option>`).join('')}</select><p id="research-version"></p><div class="top-actions" style="margin:12px 0"><button class="button secondary" id="research-add-field">Add question</button><button class="button secondary" id="research-npc">Use six-question NPC template</button></div><div id="research-fields"></div><label class="field-label" for="research-codebook">Versioned codebook and decision rules</label><textarea id="research-codebook" class="text-input" rows="5"></textarea><label class="field-label" for="research-context">Context columns to show annotators (comma separated)</label><input id="research-context" class="text-input" placeholder="conversation_context, scenario"><p>Only these imported columns are shown as context. Source columns remain separate from answers.</p><fieldset style="margin:16px 0"><legend>Assigned independent annotators</legend>${annotators.map(person => `<label style="display:block;margin:8px"><input type="checkbox" data-research-person="${escapeHtml(person.id)}" checked> ${escapeHtml(person.name)}</label>`).join('') || '<p>Invite annotators first.</p>'}</fieldset><label class="field-label" for="research-policy">Resolution policy</label><select id="research-policy" class="text-input"><option value="accept_agreement">Accept unanimous agreement; adjudicate other fields</option><option value="review_all">Adjudicator reviews every field</option></select><p id="research-workload"></p><button class="button" id="research-publish">Publish annotation form</button>`;
-  let fields = [{ key: 'label', name: 'Label', type: 'single', required: true, description: '', options: state.data.project.labels.map(value => ({ value, description: '' })) }];
-  renderResearchImporter(section);
-  if (state.data.member.permissions?.roles) renderResearchRoles(section);
-  section.querySelector('#research-fields').insertAdjacentHTML('beforebegin', '<label class="field-label" for="research-stage">Research stage</label><select id="research-stage" class="text-input"><option value="main">Main dataset</option><option value="pilot">Pilot — report separately</option><option value="practice">Practice — verified-reference feedback after submission</option></select>');
+  if (!state.data.research) return;
+  root.querySelector('.page-head p').textContent = 'Set up your annotation dataset and invite your team.';
+  root.querySelectorAll('.import-panel').forEach(panel => {
+    const details = document.createElement('details'); details.className = 'setup-secondary';
+    const summary = document.createElement('summary'); summary.textContent = panel.querySelector('h2')?.textContent === 'Upload dataset' ? 'Other import options (paste text)' : panel.querySelector('h2')?.textContent || 'Dataset management';
+    panel.before(details); details.append(summary,panel);
+  });
+  const section = document.createElement('section'); section.className = 'panel setup-wizard';
+  root.querySelector('.page-head').after(section);
+  section.innerHTML = `<div class="setup-heading"><span class="eyebrow">Dataset setup</span><h2>What would you like to annotate?</h2><p>Choose your data, then add the questions your annotators will answer.</p></div><div class="setup-step"><h3><span>1</span> Choose your data</h3><label class="field-label" for="setup-upload">Upload CSV, Excel, JSON or JSONL</label><input class="file-input" type="file" id="setup-upload" accept=".csv,.xlsx,.json,.jsonl"><p class="setup-or">or use an uploaded dataset</p><select id="research-dataset" class="text-input" aria-label="Existing dataset"><option value="">Select a dataset</option>${state.data.project.datasets.map(dataset => `<option value="${escapeHtml(dataset.id)}">${escapeHtml(dataset.name)}</option>`).join('')}</select><p data-setup-status role="status"></p></div><div class="setup-step" id="setup-questions"><h3><span>2</span> Choose annotation style</h3><div class="setup-mode"><label><input type="radio" name="setup-mode" value="single" checked> Single field<small>One labeling question per record</small></label><label><input type="radio" name="setup-mode" value="multi"> Multiple fields<small>Several questions for the same record</small></label></div><label class="field-label" for="setup-text-column">Which column contains the text to annotate?</label><select class="text-input" id="setup-text-column"><option value="">Upload or select a dataset first</option></select><div data-setup-sample></div><label class="field-label" id="setup-count-label" hidden>How many annotation fields?<input id="setup-field-count" class="text-input" type="number" min="2" max="100" value="2"></label><div id="research-fields"></div><button class="button quiet" type="button" id="research-npc">Use the six-question NPC example</button></div><div class="setup-step"><h3><span>3</span> Assign your team</h3><div data-setup-people></div><p id="research-workload"></p><details class="setup-secondary"><summary>Optional settings</summary><label class="field-label">Dataset name<input class="text-input" id="setup-dataset-name"></label><label class="field-label">Instructions for annotators<textarea class="text-input" id="research-codebook" rows="3"></textarea></label><label class="field-label">Original ID column<select class="text-input" id="setup-id-column"><option value="">Generate IDs automatically</option></select></label><label class="field-label">Research stage<select class="text-input" id="research-stage"><option value="main">Main dataset</option><option value="pilot">Pilot</option><option value="practice">Practice</option></select></label><label class="field-label">Review policy<select class="text-input" id="research-policy"><option value="accept_agreement">Review disagreements</option><option value="review_all">Review all answers</option></select></label><label class="field-label">Context columns visible to annotators<div data-setup-context></div></label><div data-setup-sheets></div></details><p id="research-version"></p><button class="button" id="research-publish">Start annotation</button></div>`;
+  const eligible = (state.data.roster || []).filter(person => person.active && (person.permissions?.annotate ?? person.role === 'annotator'));
+  section.querySelector('[data-setup-people]').innerHTML = eligible.length ? eligible.map(person => `<label class="setup-person"><input type="checkbox" data-research-person="${escapeHtml(person.id)}" checked> ${escapeHtml(person.name)}</label>`).join('') : '<p>Invite annotators using Project members below.</p>';
+  let fields = [{ key:'label', name:'Label', type:'single', display:'dropdown', required:true, options:state.data.project.labels.map(value=>({value,description:''})) }];
+  let fieldCount = 1, payload = null, columns = [], preview = [], previewRows = 0, busy = false, reading = false, readGeneration = 0;
+  const status = section.querySelector('[data-setup-status]');
+  const datasetSelect = section.querySelector('#research-dataset');
+  const textSelect = section.querySelector('#setup-text-column');
+  section.querySelector('#research-codebook').value=state.data.project.guidebook||'';
+  section.querySelector('#setup-questions').hidden=true;
+  section.querySelectorAll('.setup-step')[2].hidden=true;
+  const mode = () => section.querySelector('[name="setup-mode"]:checked').value;
+  const slug = (name,index) => String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,64).replace(/^[^a-z]+/,'') || `field_${index+1}`;
   function capture() {
     section.querySelectorAll('[data-field-index]').forEach(card => {
-      const field = fields[Number(card.dataset.fieldIndex)];
-      for (const key of ['key', 'name', 'type', 'description']) field[key] = card.querySelector(`[data-prop="${key}"]`).value;
-      field.required = card.querySelector('[data-prop="required"]').checked;
-      field.review = card.querySelector('[data-prop="review"]').checked;
-      field.options = card.querySelector('[data-prop="options"]').value.split('\n').filter(line => line.trim()).map(line => { const [value, ...description] = line.split('|'); return { value: value.trim(), description: description.join('|').trim() }; });
-      const condition = card.querySelector('[data-prop="conditionField"]').value.trim();
-      field.condition = condition ? { field: condition, equals: card.querySelector('[data-prop="conditionValue"]').value } : null;
-      field.weighting = card.querySelector('[data-prop="weighting"]').value;
-      for (const key of ['min', 'max', 'tolerance']) field[key] = card.querySelector(`[data-prop="${key}"]`).value;
+      const index=Number(card.dataset.fieldIndex), field=fields[index];
+      field.name=card.querySelector('[data-prop="name"]').value.trim();
+      if (!field.preservedKey) field.key=slug(field.name,index);
+      field.display=card.querySelector('[data-prop="display"]').value;
+      const previous=new Map((field.options||[]).map(option=>[option.value,option.description]));
+      field.options=card.querySelector('[data-prop="options"]').value.split(/\n|,/).map(value=>value.trim()).filter(Boolean).map(value=>({value,description:previous.get(value)||''}));
+      field.description=card.querySelector('[data-prop="description"]').value;
+      field.required=card.querySelector('[data-prop="required"]').checked;
+      if (['single','multiple'].includes(field.type)) field.type=card.querySelector('[data-prop="multiple"]').checked?'multiple':'single';
     });
   }
   function workload() {
-    const count = state.data.project.records.filter(record => record.dataset_id === section.querySelector('#research-dataset').value).length;
-    const people = section.querySelectorAll('[data-research-person]:checked').length;
-    section.querySelector('#research-workload').textContent = `${count} items × ${fields.length} questions = ${count * fields.length} potential answers per annotator; ${count * fields.length * people} across ${people} annotators. Optional questions may be omitted.`;
+    const count=payload?previewRows:state.data.project.records.filter(record=>record.dataset_id===datasetSelect.value).length;
+    const people=section.querySelectorAll('[data-research-person]:checked').length;
+    section.querySelector('#research-workload').textContent=`${count} records · ${fieldCount} ${fieldCount===1?'question':'questions'} per record · ${people} annotators`;
   }
   function draw() {
-    section.querySelector('#research-fields').innerHTML = fields.map((field, index) => `<fieldset data-field-index="${index}" style="padding:16px;margin:12px 0"><legend>Question ${index + 1}</legend><label class="field-label">Field key<input data-prop="key" class="text-input" value="${escapeHtml(field.key)}" placeholder="safety_risk"></label><label class="field-label">Question title<input data-prop="name" class="text-input" value="${escapeHtml(field.name)}"></label><label class="field-label">Answer type<select data-prop="type" class="text-input">${[['single','Single choice'],['multiple','Multiple choices'],['ordinal','Ordered scale'],['boolean','Yes / No'],['number','Number'],['text','Free text']].map(([value, title]) => `<option value="${value}" ${value === field.type ? 'selected' : ''}>${title}</option>`).join('')}</select></label><label class="field-label">Instructions<textarea data-prop="description" class="text-input">${escapeHtml(field.description || '')}</textarea></label><label class="field-label">Options, one per line: LABEL | definition<textarea data-prop="options" class="text-input" rows="4">${escapeHtml((field.options || []).map(option => typeof option === 'string' ? option : `${option.value} | ${option.description || ''}`).join('\n'))}</textarea></label><p>For ordinal questions, put options in scale order. Options are ignored for text, numbers and Yes / No.</p><div style="display:flex;gap:12px">${['min','max','tolerance'].map(key => `<label>${key}<input data-prop="${key}" class="text-input" type="number" step="any" value="${field[key] ?? ''}"></label>`).join('')}</div><label style="display:block;margin:12px 0"><input data-prop="required" type="checkbox" ${field.required !== false ? 'checked' : ''}> Required before submission</label><label style="display:block;margin:12px 0"><input data-prop="review" type="checkbox" ${field.review ? 'checked' : ''}> Always request adjudicator review</label><div class="top-actions"><button type="button" class="button secondary" data-move="${index}" data-direction="-1">Move up</button><button type="button" class="button secondary" data-move="${index}" data-direction="1">Move down</button><button type="button" class="button quiet" data-remove-field="${index}">Remove</button></div></fieldset>`).join('');
-    section.querySelectorAll('[data-remove-field]').forEach(button => button.onclick = () => { capture(); fields.splice(Number(button.dataset.removeField), 1); draw(); });
-    section.querySelectorAll('[data-field-index]').forEach(card => {
-      const field = fields[Number(card.dataset.fieldIndex)];
-      const extra = document.createElement('div');
-      extra.innerHTML = `<label class="field-label">Show only when this earlier field key has a matching answer (optional)<input class="text-input" data-prop="conditionField" value="${escapeHtml(field.condition?.field || '')}" placeholder="e.g. safety_risk"></label><label class="field-label">Matching answer<input class="text-input" data-prop="conditionValue" value="${escapeHtml(field.condition?.equals || '')}" placeholder="e.g. UNSAFE"></label><label class="field-label">Ordinal kappa weighting<select class="text-input" data-prop="weighting"><option value="quadratic">Quadratic</option><option value="linear" ${field.weighting === 'linear' ? 'selected' : ''}>Linear</option></select></label>`;
-      card.appendChild(extra);
-    });
-    section.querySelectorAll('[data-move]').forEach(button => button.onclick = () => { capture(); const index = Number(button.dataset.move); const to = index + Number(button.dataset.direction); if (to >= 0 && to < fields.length) [fields[index], fields[to]] = [fields[to], fields[index]]; draw(); });
+    while(fields.length<fieldCount) fields.push({key:`field_${fields.length+1}`,name:'',type:'single',display:'dropdown',required:true,options:[]});
+    section.querySelector('#setup-count-label').hidden=mode()==='single';
+    section.querySelector('#research-fields').innerHTML=fields.slice(0,fieldCount).map((field,index)=>`<fieldset class="setup-question" data-field-index="${index}"><legend>${mode()==='single'?'Your annotation question':`Field ${index+1}`}</legend><label class="field-label">${mode()==='single'?'Question / output column name':'Field / output column name'}<input class="text-input" data-prop="name" value="${escapeHtml(field.name)}" placeholder="e.g. Intent"></label><label class="field-label">Label options<textarea class="text-input" data-prop="options" rows="3" placeholder="Question, Greeting, Other">${escapeHtml(field.options.map(option=>option.value).join('\n'))}</textarea><small>Separate options with commas or put one on each line.</small></label><label class="field-label">How should options appear?<select class="text-input" data-prop="display"><option value="dropdown">Dropdown menu</option><option value="radio" ${field.display==='radio'?'selected':''}>Radio buttons</option></select></label><details class="setup-secondary"><summary>Optional instructions</summary><label class="field-label">Instructions<textarea class="text-input" data-prop="description" rows="2">${escapeHtml(field.description||'')}</textarea></label><label class="setup-person"><input type="checkbox" data-prop="required" ${field.required!==false?'checked':''}> Answer required</label><label class="setup-person"><input type="checkbox" data-prop="multiple" ${field.type==='multiple'?'checked':''}> Allow multiple answers (checkboxes)</label></details></fieldset>`).join('');
     workload();
   }
-  section.querySelector('#research-add-field').onclick = () => { capture(); fields.push({ key: `question_${fields.length + 1}`, name: 'New question', type: 'single', required: true, options: [] }); draw(); };
-  section.querySelector('#research-npc').onclick = () => { fields = npcResearchFields(); draw(); };
-  section.querySelectorAll('[data-research-person]').forEach(input => input.onchange = workload);
-  section.querySelector('#research-dataset').onchange = () => {
-    const datasetId = section.querySelector('#research-dataset').value;
-    const schema = state.data.research.schemas.filter(row => row.dataset_id === datasetId).sort((a, b) => b.version - a.version)[0];
-    section.querySelector('#research-version').textContent = schema ? `Current version: ${schema.version}. Publishing another version preserves all earlier answers and requires independent reannotation.` : 'No published multi-field form for this dataset.';
-    if (schema) {
-      fields = JSON.parse(JSON.stringify(schema.fields));
-      section.querySelector('#research-codebook').value = schema.guidebook;
-      section.querySelector('#research-context').value = schema.context_columns.join(', ');
-      section.querySelector('#research-policy').value = schema.policy;
-      section.querySelector('#research-stage').value = schema.stage || 'main';
-      section.querySelectorAll('[data-research-person]').forEach(input => input.checked = schema.annotator_ids.includes(input.dataset.researchPerson));
-    }
+  function showColumns(preferred) {
+    section.querySelector('#setup-questions').hidden=!columns.length;
+    section.querySelectorAll('.setup-step')[2].hidden=!columns.length;
+    textSelect.innerHTML='<option value="">Choose the text column</option>'+columns.map(column=>`<option value="${escapeHtml(column)}">${escapeHtml(column)}</option>`).join('');
+    if(preferred&&columns.includes(preferred))textSelect.value=preferred;
+    section.querySelector('#setup-id-column').innerHTML='<option value="">Generate IDs automatically</option>'+columns.map(column=>`<option value="${escapeHtml(column)}">${escapeHtml(column)}</option>`).join('');
+    section.querySelector('[data-setup-context]').innerHTML=columns.map(column=>`<label class="setup-person"><input type="checkbox" data-context-column="${escapeHtml(column)}"> ${escapeHtml(column)}</label>`).join('');
+    updateSample();
+  }
+  function updateSample() {
+    const value=preview[0]?.[textSelect.value];
+    section.querySelector('[data-setup-sample]').innerHTML=value===undefined?'':`<div class="setup-sample"><small>First record preview</small><p>${escapeHtml(typeof value==='object'?JSON.stringify(value):String(value))}</p></div>`;
+  }
+  textSelect.onchange=updateSample;
+  section.querySelectorAll('[name="setup-mode"]').forEach(input=>input.onchange=()=>{capture();fieldCount=mode()==='single'?1:Math.max(2,Number(section.querySelector('#setup-field-count').value)||2);draw();});
+  section.querySelector('#setup-field-count').onchange=event=>{capture();const count=Number(event.target.value);if(!Number.isInteger(count)||count<2||count>100){event.target.value=fieldCount;return toast('Choose between 2 and 100 fields.');}fieldCount=count;draw();};
+  section.querySelector('#research-npc').onclick=()=>{fields=npcResearchFields().map(field=>({...field,preservedKey:true}));section.querySelector('[name="setup-mode"][value="multi"]').checked=true;fieldCount=6;section.querySelector('#setup-field-count').value=6;draw();};
+  section.querySelectorAll('[data-research-person]').forEach(input=>input.onchange=workload);
+  datasetSelect.onchange=()=>{
+    readGeneration++;reading=false;section.querySelector('#research-publish').disabled=false;payload=null;section.querySelector('#setup-upload').value='';
+    const dataset=state.data.project.datasets.find(row=>row.id===datasetSelect.value);
+    const records=state.data.project.records.filter(record=>record.dataset_id===datasetSelect.value);
+    const schema=state.data.research.schemas.filter(row=>row.dataset_id===datasetSelect.value).sort((a,b)=>b.version-a.version)[0];
+    columns=[...new Set(records.flatMap(record=>Object.keys(record.source||{})))];if(!columns.length)columns.push('text');
+    preview=records.slice(0,5).map(record=>({...record.source,...(!Object.hasOwn(record.source||{},'text')?{text:record.text}:{})}));
+    section.querySelector('#setup-dataset-name').value=dataset?.name||'';
+    showColumns(schema?.text_column||dataset?.import_settings?.text_column||columns.find(column=>records[0]?.source?.[column]===records[0]?.text)||columns[0]);
+    section.querySelector('#research-version').textContent=schema?`Currently published. Saving changes creates version ${schema.version+1} and requires reannotation.`:'';
+    if(schema){fields=JSON.parse(JSON.stringify(schema.fields)).map(field=>({...field,preservedKey:true}));fieldCount=fields.length;section.querySelector(`[name="setup-mode"][value="${fieldCount===1?'single':'multi'}"]`).checked=true;section.querySelector('#setup-field-count').value=Math.max(2,fieldCount);section.querySelector('#research-codebook').value=schema.guidebook;section.querySelector('#research-stage').value=schema.stage||'main';section.querySelector('#research-policy').value=schema.policy;section.querySelectorAll('[data-context-column]').forEach(input=>input.checked=schema.context_columns.includes(input.dataset.contextColumn));section.querySelectorAll('[data-research-person]').forEach(input=>input.checked=schema.annotator_ids.includes(input.dataset.researchPerson));}
     draw();
   };
-  section.querySelector('#research-publish').onclick = async event => {
-    capture();
-    const datasetId = section.querySelector('#research-dataset').value;
-    const prior = state.data.research.schemas.some(schema => schema.dataset_id === datasetId);
-    if (prior && !window.confirm('Publish a new schema version and require reannotation of this dataset? Earlier versions and submissions will be preserved.')) return;
-    event.target.disabled = true;
+  async function readUpload(sheetName) {
+    const file=section.querySelector('#setup-upload').files[0];if(!file)return;
+    const generation=++readGeneration;
+    reading=true;payload=null;section.querySelector('#research-publish').disabled=true;
     try {
-      await researchRequest('publish', { datasetId, fields, annotatorIds: [...section.querySelectorAll('[data-research-person]:checked')].map(input => input.dataset.researchPerson), guidebook: section.querySelector('#research-codebook').value, contextColumns: section.querySelector('#research-context').value.split(',').map(value => value.trim()).filter(Boolean), policy: section.querySelector('#research-policy').value, confirmReannotation: prior });
-      await researchRefresh('team'); toast('Versioned annotation form published.');
-    } catch (error) { toast(error.message); event.target.disabled = false; }
+    if(file.size>2*1024*1024)throw new Error('Choose a file up to 2 MB.');
+    const format=file.name.split('.').at(-1).toLowerCase();
+    const upload={format,filename:file.name,...(sheetName?{sheetName}:{})};
+    if(format==='xlsx')upload.fileBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});else upload.fileText=await file.text();
+    status.textContent='Reading your dataset…';
+    const result=await request(format==='csv'?'/api/import-preview':'/api/import-file-preview',{projectId:state.data.project.id,...upload,...(format==='csv'?{csvText:upload.fileText}:{})});
+    if(generation!==readGeneration)return;
+    payload=upload;datasetSelect.value='';columns=result.columns||result.headers;preview=result.preview||result.sample;previewRows=result.rowCount??0;
+    section.querySelector('#setup-dataset-name').value=file.name.replace(/\.[^.]+$/,'');
+    showColumns();section.querySelector('#research-version').textContent='';status.textContent=`${previewRows} records ready. Choose the text column below.`;
+    const sheets=section.querySelector('[data-setup-sheets]');sheets.innerHTML=result.sheets?`<label class="field-label">Worksheet<select class="text-input" data-setup-sheet>${result.sheets.map(name=>`<option value="${escapeHtml(name)}" ${name===result.sheetName?'selected':''}>${escapeHtml(name)}</option>`).join('')}</select></label>`:'';
+    if(result.sheets)sheets.querySelector('select').onchange=event=>readUpload(event.target.value).catch(error=>{status.textContent=error.message;});workload();
+    } finally { if(generation===readGeneration){reading=false;section.querySelector('#research-publish').disabled=false;} }
+  }
+  section.querySelector('#setup-upload').onchange=()=>{payload=null;datasetSelect.value='';columns=[];showColumns();readUpload().catch(error=>{status.textContent=error.message;});};
+  section.querySelector('#research-publish').onclick=async event=>{
+    if(busy||reading)return;capture();
+    const textColumn=textSelect.value;
+    if(!payload&&!datasetSelect.value)return toast('Upload a file or select an existing dataset.');
+    if(!textColumn)return toast('Choose the column containing the text to annotate.');
+    const selected=fields.slice(0,fieldCount);
+    if(selected.some(field=>!field.name||(['single','multiple','ordinal'].includes(field.type)&&!field.options.length)))return toast('Give each field a name and label options.');
+    if(selected.some(field=>new Set(field.options.map(option=>option.value)).size!==field.options.length))return toast('Each label option should appear only once within its field.');
+    if(new Set(selected.map(field=>field.key)).size!==selected.length)return toast('Use a different name for each field.');
+    const annotatorIds=[...section.querySelectorAll('[data-research-person]:checked')].map(input=>input.dataset.researchPerson);if(!annotatorIds.length)return toast('Select at least one annotator.');
+    const prior=state.data.research.schemas.some(row=>row.dataset_id===datasetSelect.value);
+    if(prior&&!window.confirm('Save a new version and require fresh annotations? Earlier answers will be preserved.'))return;
+    busy=true;event.target.disabled=true;status.textContent='Preparing your annotation workspace…';
+    try {
+      let datasetId=datasetSelect.value;
+      if(payload){const imported=await request(payload.format==='csv'?'/api/import-csv':'/api/import-file',{projectId:state.data.project.id,...payload,...(payload.format==='csv'?{csvText:payload.fileText}:{}),datasetName:section.querySelector('#setup-dataset-name').value||payload.filename,textColumn,idColumn:section.querySelector('#setup-id-column').value,labels:state.data.project.labels});datasetId=imported.datasetId;payload=null;datasetSelect.add(new Option(section.querySelector('#setup-dataset-name').value,datasetId));datasetSelect.value=datasetId;}
+      await researchRequest('publish',{datasetId,textColumn,fields:selected.map(({preservedKey,...field})=>field),annotatorIds,guidebook:section.querySelector('#research-codebook').value,contextColumns:[...section.querySelectorAll('[data-context-column]:checked')].map(input=>input.dataset.contextColumn),policy:section.querySelector('#research-policy').value,confirmReannotation:prior});
+      await researchRefresh('team');toast('Ready. Annotators can now start labeling records.');
+    }catch(error){status.textContent=error.message;event.target.disabled=false;busy=false;}
   };
   draw();
+  if(state.data.member.permissions?.roles){const roles=document.createElement('div');section.after(roles);renderResearchRoles(roles);}
+  renderResearchDatasetTable(root);
 }
 
 function researchInput(field, value, prefix) {
@@ -201,7 +250,7 @@ function researchInput(field, value, prefix) {
   let input;
   if (['single', 'ordinal', 'boolean'].includes(field.type)) {
     const options = field.type === 'boolean' ? [{ value: 'true', description: 'Yes' }, { value: 'false', description: 'No' }] : field.options;
-    input = `<select ${attrs}><option value="">Select an answer</option>${options.map(option => `<option value="${escapeHtml(option.value)}" ${String(value) === option.value ? 'selected' : ''}>${escapeHtml(field.type === 'boolean' ? option.description : option.value)}</option>`).join('')}</select>`;
+    input = field.display === 'radio' ? options.map((option,index) => `<label class="research-radio"><input type="radio" name="${escapeHtml(key)}" data-radio="${escapeHtml(field.key)}" value="${escapeHtml(option.value)}" ${String(value) === option.value ? 'checked' : ''}> ${escapeHtml(field.type === 'boolean' ? option.description : option.value)}</label>`).join('') : `<select ${attrs}><option value="">Select an answer</option>${options.map(option => `<option value="${escapeHtml(option.value)}" ${String(value) === option.value ? 'selected' : ''}>${escapeHtml(field.type === 'boolean' ? option.description : option.value)}</option>`).join('')}</select>`;
   } else if (field.type === 'multiple') input = field.options.map(option => `<label style="display:block;margin:8px"><input type="checkbox" data-multi="${escapeHtml(field.key)}" value="${escapeHtml(option.value)}" ${Array.isArray(value) && value.includes(option.value) ? 'checked' : ''}> ${escapeHtml(option.value)}</label>`).join('');
   else if (field.type === 'number') input = `<input ${attrs} type="number" step="any" value="${value ?? ''}" ${field.min !== null && field.min !== undefined ? `min="${field.min}"` : ''} ${field.max !== null && field.max !== undefined ? `max="${field.max}"` : ''}>`;
   else input = `<textarea ${attrs} rows="3">${escapeHtml(value || '')}</textarea>`;
@@ -210,6 +259,8 @@ function researchInput(field, value, prefix) {
 function researchRead(root, fields) {
   const values = {};
   for (const field of fields) {
+    const radios = [...root.querySelectorAll('[data-radio]')].filter(input => input.dataset.radio === field.key);
+    if (radios.length) { const selected = radios.find(input => input.checked && !input.disabled && !input.closest('fieldset[hidden]')); if (selected) values[field.key] = field.type === 'boolean' ? selected.value === 'true' : selected.value; continue; }
     if (field.type === 'multiple') { const selected = [...root.querySelectorAll('[data-multi]')].filter(input => input.dataset.multi === field.key && input.checked && !input.disabled && !input.closest('fieldset[hidden]')).map(input => input.value); if (selected.length) values[field.key] = selected; continue; }
     const input = [...root.querySelectorAll('[data-answer]')].find(input => input.dataset.answer === field.key);
     if (!input || input.disabled || input.closest('fieldset[hidden]') || input.value === '') continue;
@@ -470,44 +521,6 @@ function renderResearchQuality(section, data) {
       try { await researchRequest('reference', { recordId: record.id, schemaId: schema.id, values: researchRead(form, schema.fields), reason: form.querySelector('[data-reference-reason]').value, verified: form.querySelector('[data-reference-verified]').checked }); await researchRefresh('dashboard'); toast('Verified reference recorded.'); }
       catch (error) { toast(error.message); buttonEvent.target.disabled = false; }
     };
-  };
-}
-
-function renderResearchImporter(parent) {
-  const section = document.createElement('details'); section.style.cssText = 'padding:16px;border:1px solid #dce3dc;margin-bottom:20px'; parent.prepend(section);
-  section.innerHTML = '<summary>Import JSON, JSONL or Excel dataset</summary><p>Preview the file, choose its content and ID columns, then confirm the import. CSV is available in Upload dataset below.</p><label class="field-label">Dataset name<input class="text-input" data-dataset-name required></label><label class="field-label">File (up to 2 MB)<input class="file-input" data-file type="file" accept=".json,.jsonl,.xlsx"></label><button class="button secondary" data-preview style="margin:12px 0">Preview file</button><div data-mapping hidden><label class="field-label">Worksheet<select class="text-input" data-sheet></select></label><label class="field-label">Content to annotate<select class="text-input" data-text-column></select></label><label class="field-label">Original ID (optional)<select class="text-input" data-id-column></select></label><pre data-file-preview style="white-space:pre-wrap;max-height:240px;overflow:auto"></pre><label class="field-label">Dataset license or permitted use<input class="text-input" data-license placeholder="Describe the license or research permission"></label><label class="field-label">Consent and privacy notes<input class="text-input" data-consent></label><label class="field-label">Sharing restriction<select class="text-input" data-sharing><option value="private">Private research use</option><option value="authorized">Authorized collaborators only</option><option value="redistributable">Redistribution permitted by license/consent</option></select></label><button class="button" data-import style="margin-top:16px">Confirm import</button></div><p data-import-status role="status"></p>';
-  let filePayload;
-  const status = section.querySelector('[data-import-status]');
-  async function preview(readFile) {
-    if (readFile) {
-      const file = section.querySelector('[data-file]').files[0];
-      if (!file || file.size > 2 * 1024 * 1024) throw new Error('Choose a JSON, JSONL or XLSX file up to 2 MB.');
-      const format = file.name.split('.').at(-1).toLowerCase();
-      filePayload = { format, filename: file.name };
-      if (format === 'xlsx') filePayload.fileBase64 = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(file); });
-      else filePayload.fileText = await file.text();
-    }
-    const result = await request('/api/import-file-preview', { projectId: state.data.project.id, ...filePayload });
-    section.querySelector('[data-mapping]').hidden = false;
-    const sheet = section.querySelector('[data-sheet]'); sheet.parentElement.hidden = !result.sheets;
-    sheet.innerHTML = (result.sheets || []).map(name => `<option value="${escapeHtml(name)}" ${name === result.sheetName ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
-    section.querySelector('[data-text-column]').innerHTML = '<option value="">Choose content column</option>' + result.columns.map(column => `<option value="${escapeHtml(column)}">${escapeHtml(column)}</option>`).join('');
-    section.querySelector('[data-id-column]').innerHTML = '<option value="">Generate stable internal IDs</option>' + result.columns.map(column => `<option value="${escapeHtml(column)}">${escapeHtml(column)}</option>`).join('');
-    section.querySelector('[data-file-preview]').textContent = JSON.stringify(result.preview, null, 2);
-    status.textContent = `${result.rowCount} rows found. Source columns will be preserved separately from annotation answers.`;
-  }
-  section.querySelector('[data-file]').onchange = () => { filePayload = null; section.querySelector('[data-mapping]').hidden = true; };
-  section.querySelector('[data-preview]').onclick = async () => { try { await preview(true); } catch (error) { status.textContent = error.message; } };
-  section.querySelector('[data-sheet]').onchange = async event => { filePayload.sheetName = event.target.value; try { await preview(false); } catch (error) { status.textContent = error.message; } };
-  section.querySelector('[data-import]').onclick = async event => {
-    if (!filePayload) return;
-    event.target.disabled = true;
-    try {
-      const result = await request('/api/import-file', { projectId: state.data.project.id, ...filePayload, datasetName: section.querySelector('[data-dataset-name]').value, textColumn: section.querySelector('[data-text-column]').value, idColumn: section.querySelector('[data-id-column]').value, labels: state.data.project.labels, license: section.querySelector('[data-license]').value, consent: section.querySelector('[data-consent]').value, sharing: section.querySelector('[data-sharing]').value });
-      await researchRefresh('team');
-      const dataset = document.getElementById('research-dataset'); if (dataset) { dataset.value = result.datasetId; dataset.dispatchEvent(new Event('change')); }
-      toast(`${result.added} items imported. Configure their annotation questions next.`);
-    } catch (error) { status.textContent = error.message; event.target.disabled = false; }
   };
 }
 

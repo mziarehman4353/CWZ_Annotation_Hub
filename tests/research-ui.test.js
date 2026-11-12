@@ -44,7 +44,7 @@ test('manager publishes six questions; annotators resume drafts, submit independ
     manager.document.querySelector('#research-npc').click();
     assert.equal(manager.document.querySelectorAll('[data-field-index]').length, 6);
     manager.document.querySelector('#research-codebook').value = 'Read all six definitions.';
-    assert.match(manager.document.querySelector('#research-workload').textContent, /12 across 2 annotators/);
+    assert.match(manager.document.querySelector('#research-workload').textContent, /6 questions per record · 2 annotators/);
     manager.document.querySelector('#research-publish').click();
     await until(() => manager.requests.some(row => row.action === '/api/research-publish'));
     await until(() => manager.document.querySelector('#research-publish') && !manager.document.querySelector('#research-publish').disabled);
